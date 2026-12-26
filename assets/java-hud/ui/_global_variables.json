@@ -1,0 +1,19 @@
+{
+  "$oepotobar_main_arm_left": false,
+  "$oepotobar_status_row_y": -39,
+  // Experience, locator and mount-jump bars share one place above the hotbar, across its width.
+  "$oepotobar_progress_bar_size": ["100%", 5],
+  "$oepotobar_progress_bar_offset": [0, -24],
+  "$oepotobar_chat_top": false,
+  // The Video setting that opens vanilla Bedrock's full chat screen instead of Java's input line.
+  "$oepotobar_chat_input_bedrock": false,
+  "$oepotobar_chat_width": 320,
+  "$oepotobar_chat_history_bottom": -40,
+  // The Video setting that raises the bottom HUD and chat by vanilla desktop's hotbar clearance.
+  "$oepotobar_bedrock_hotbar": false,
+  "$oepotobar_bedrock_hotbar_lift": -1.5,
+  // Set while the hotbar ends in the touch inventory button, which the bottom stack then spans.
+  "$oepotobar_touch_hotbar": false,
+  "$oepotobar_hotbar_width": 182,
+  "$oepotobar_touch_hotbar_width": 202
+}

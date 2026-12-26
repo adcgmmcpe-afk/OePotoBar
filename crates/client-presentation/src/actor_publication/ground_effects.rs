@@ -1,0 +1,79 @@
+//! Ground effects are admitted only for wearers exposed by the current actor frame.
+use super::ActorFrameInput;
+use bevy::prelude::Resource;
+use cosmetics::Item;
+use render_model::hats;
+
+/// One admitted item bound to an actor lifetime, without account data or draw visibility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GroundEffectWearer {
+    pub runtime_id: u64,
+    pub spawn_revision: u64,
+    pub item: Item,
+}
+
+/// Ground items selected for visible wearers in the latest actor frame.
+#[derive(Resource, Default)]
+pub struct GroundEffectWearers(pub Vec<GroundEffectWearer>);
+
+impl GroundEffectWearers {
+    /// Resolves selections after body admission, skipping hidden local and culled remote wearers.
+    pub(super) fn capture(
+        &mut self,
+        input: &ActorFrameInput,
+        stream: Option<&chunk_pipeline::WorldStream>,
+        batch: &crate::presentation::actors::ActorPresentationBatch,
+        local_visible: bool,
+    ) {
+        self.0.clear();
+        let Some(stream) = stream else {
+            return;
+        };
+        let bodies = || {
+            batch
+                .submissions
+                .iter()
+                .filter(|draw| {
+                    draw.input.identity.layer == render_model::ACTOR_LAYER_BODY
+                        && draw.route != render_model::ActorRigRoute::NoDraw
+                })
+                .map(|draw| draw.input.identity.runtime_id)
+        };
+        let local = stream.local_player_runtime_id();
+        if local_visible
+            && bodies().any(|id| id == local)
+            && let Some(actor) = stream.authority().actor(local)
+        {
+            for &item in &input.cosmetics {
+                self.push(local, actor.spawn_revision, item);
+            }
+        }
+        let remote = input.remote_hats.ground();
+        if remote.is_empty() {
+            return;
+        }
+        let visible: std::collections::HashSet<_> = bodies().collect();
+        self.0.extend(remote.iter().copied().filter(|wearer| {
+            wearer.runtime_id != local
+                && visible.contains(&wearer.runtime_id)
+                && stream
+                    .authority()
+                    .actor(wearer.runtime_id)
+                    .is_some_and(|actor| {
+                        actor.spawn_revision == wearer.spawn_revision && !actor.is_invisible()
+                    })
+        }));
+    }
+
+    /// Keeps each ground-only item once even if a repeated selection reaches the frame input.
+    fn push(&mut self, runtime_id: u64, spawn_revision: u64, item: Item) {
+        let wearer = GroundEffectWearer {
+            runtime_id,
+            spawn_revision,
+            item,
+        };
+        if hats::rig(item).is_ground_effect() && !self.0.contains(&wearer) {
+            self.0.push(wearer);
+        }
+    }
+}

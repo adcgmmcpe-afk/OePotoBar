@@ -1,0 +1,7 @@
+{
+  "bundle_id": "app.oepotobar.client",
+  "executable": "OePotoBar",
+  "resource_dir": "local",
+  "deployment_target": "17.0",
+  "xcode": "27.2"
+}

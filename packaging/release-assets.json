@@ -1,0 +1,57 @@
+{
+  "repository": "adcgmmcpe-afk/OePotoBar",
+  "checksums": "SHA256SUMS.txt",
+  "assets": {
+    "linux": {
+      "x86_64": "OePotoBar-x86_64.AppImage",
+      "arm64": "OePotoBar-aarch64.AppImage"
+    },
+    "windows": {
+      "x86_64": "OePotoBar-x64-setup.exe"
+    },
+    "macos": {
+      "arm64": "OePotoBar-arm64.dmg",
+      "x86_64": "OePotoBar-x86_64.dmg"
+    }
+  },
+  "manual_assets": {
+    "android": {
+      "arm64": "OePotoBar-arm64-v8a.apk"
+    },
+    "ios": {
+      "arm64": "OePotoBar-arm64-unsigned.ipa"
+    }
+  },
+  "symbols": {
+    "archive": "oepotobar-symbols-{version}-{platform}-{arch}.zip",
+    "manifest": "manifest.json"
+  },
+  "install_script": "install.sh",
+  "linux_install": { "app_dir": "app", "current": "current" },
+  "update_payload_prefix": "update-payload-",
+  "update_channels": {
+    "beta": { "track": "tagged", "manifest": "update-beta.json" },
+    "nightly": { "track": "rolling", "tag": "nightly", "manifest": "update-nightly.json" }
+  },
+  "update_assets": {
+    "windows": {
+      "x86_64": "OePotoBar-x64.msi"
+    }
+  },
+  "update_platforms": { "windows": "windows-user" },
+  "machine_update_assets": {
+    "windows": {
+      "x86_64": "OePotoBar-x64-machine.msi"
+    }
+  },
+  "windows_install": {
+    "parent": "Programs",
+    "folder": "OePotoBar",
+    "user_key": "Software\\OePotoBar\\User",
+    "user_folder_value": "folder",
+    "upgrade_code": "1ABC867D-0BC5-48A2-A0DD-9F75C5987A42",
+    "bundle_upgrade_code": "A4CBF5DA-7C60-481A-936A-97288F8D6B0F",
+    "machine_upgrade_code": "90781781-7423-4263-92D5-A6C34A4E79AD",
+    "machine_bundle_upgrade_code": "03C534EF-E430-4A64-B830-2DB76DC3F5B1"
+  }
+}

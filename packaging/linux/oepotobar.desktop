@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OePotoBar
+Comment=Minecraft Bedrock client
+Exec=oepotobar
+Icon=oepotobar
+Categories=Game;
+Terminal=false

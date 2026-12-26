@@ -1,0 +1,5 @@
+oepotobar oepotobar CLIENT
+oepotobar-updater update-installer UPDATER
+bedrock-core - CORE
+oepotobar-cxb oepotobar-cxb CXB
+shaderpack-worker shaderpack-worker SHADERPACK_WORKER

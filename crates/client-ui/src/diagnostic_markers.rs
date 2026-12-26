@@ -1,0 +1,4 @@
+//! Identifiers for UI log markers.
+
+pub const FAST_TRANSFER_ACTION: &str = "OEPOTOBAR_FAST_TRANSFER_ACTION";
+pub const LOADING_MILESTONE: &str = "OEPOTOBAR_LOADING_MILESTONE";
