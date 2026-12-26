@@ -170,6 +170,12 @@ path = "crates/protocol/vendor/"
 ownership_record = "crates/protocol/vendor/UPSTREAM.md"
 owner = "protocol"
 
+# The patched Discord client is a dependency of `rich-presence` only.
+[[vendored]]
+path = "crates/rich-presence/vendor/"
+ownership_record = "crates/rich-presence/vendor/UPSTREAM.md"
+owner = "rich-presence"
+
 [[crates]]
 name = "bridge"
 path = "crates/bridge"
