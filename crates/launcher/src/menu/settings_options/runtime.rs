@@ -111,6 +111,23 @@ impl SettingsOptions {
         settings.gameplay.touch_toggle_sprint = self.value(SettingId::TouchToggleSprint) != 0;
         settings.gameplay.touch_toggle_sneak = self.value(SettingId::TouchToggleSneak) != 0;
         settings.gameplay.always_sprint = self.value(SettingId::AlwaysSprint) != 0;
+        settings.gameplay.auto_click = ui::AutoClickSettings {
+            enabled: self.value(SettingId::AutoClicker) != 0,
+            trigger: ui::AutoClickTrigger::from_value(self.value(SettingId::AutoClickTrigger)),
+            cps: [SettingId::AutoClickMinCps, SettingId::AutoClickMaxCps]
+                .map(|id| self.value(id) as u8),
+            break_block: self.value(SettingId::AutoClickBreakBlock) != 0,
+            right_button: self.value(SettingId::AutoClickRightButton) != 0,
+            priming: self.value(SettingId::AutoClickPriming) != 0,
+            in_inventory: self.value(SettingId::AutoClickInInventory) != 0,
+        };
+        settings.gameplay.double_cc = ui::DoubleCcSettings {
+            enabled: self.value(SettingId::DoubleCc) != 0,
+            repeat: self.value(SettingId::DoubleCcRepeat) != 0,
+            // The page counts slots from 1, as the hotbar keys do.
+            weapon_slot: self.value(SettingId::DoubleCcWeaponSlot) as u8 - 1,
+            switch_slot: self.value(SettingId::DoubleCcSwitchSlot) as u8 - 1,
+        };
         settings.gameplay.mouse_wheel_hotbar_scrolling =
             self.value(SettingId::MouseWheelHotbarScrolling) != 0;
         settings.gameplay.touch_controls_opacity =

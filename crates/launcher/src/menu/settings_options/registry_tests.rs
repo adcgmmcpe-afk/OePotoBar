@@ -700,3 +700,53 @@ fn plain_inventory_defaults_off_persists_and_resets_with_the_accessibility_group
     settings.reset_group(SettingsGroup::Accessibility);
     assert_eq!(settings.value(id), 0);
 }
+
+/// The OePotoBar tools start off, and their saved choices reach gameplay.
+#[test]
+fn oepotobar_tools_default_off_persist_and_reach_gameplay() {
+    let gameplay = SettingsOptions::default().user_settings().gameplay;
+    assert_eq!(
+        gameplay.auto_click,
+        ui::AutoClickSettings {
+            enabled: false,
+            trigger: ui::AutoClickTrigger::Button,
+            cps: [14, 18],
+            break_block: true,
+            right_button: false,
+            priming: false,
+            in_inventory: false,
+        }
+    );
+    assert_eq!(
+        gameplay.double_cc,
+        ui::DoubleCcSettings {
+            enabled: false,
+            repeat: true,
+            weapon_slot: 0,
+            switch_slot: 6,
+        }
+    );
+    let mut settings = SettingsOptions::default();
+    for (id, value) in [
+        (SettingId::AutoClicker, 1),
+        (SettingId::AutoClickTrigger, 2),
+        (SettingId::AutoClickMaxCps, 20),
+        (SettingId::AutoClickBreakBlock, 0),
+        (SettingId::AutoClickRightButton, 1),
+        (SettingId::AutoClickPriming, 1),
+        (SettingId::AutoClickInInventory, 1),
+        (SettingId::DoubleCc, 1),
+        (SettingId::DoubleCcSwitchSlot, 9),
+    ] {
+        assert!(settings.set(id.index(), value), "{id:?}");
+    }
+    let loaded = SettingsOptions::decode(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    let gameplay = loaded.user_settings().gameplay;
+    assert_eq!(gameplay.auto_click.trigger, ui::AutoClickTrigger::KeyHold);
+    assert_eq!(gameplay.auto_click.cps, [14, 20]);
+    assert!(gameplay.auto_click.right_button && gameplay.auto_click.priming);
+    assert!(gameplay.auto_click.in_inventory);
+    assert!(gameplay.auto_click.enabled && !gameplay.auto_click.break_block);
+    assert!(gameplay.double_cc.enabled);
+    assert_eq!(gameplay.double_cc.switch_slot, 8);
+}

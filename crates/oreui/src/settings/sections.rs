@@ -30,6 +30,7 @@ pub(super) fn draw(
             content.heading("Appearance", "")?;
             options(content, SettingPanel::Appearance)
         }
+        SettingSection::OePotoBar => oepotobar(content),
         SettingSection::Shaders => super::renderer::shaders(content),
         SettingSection::Sound => audio(content),
         SettingSection::KeyboardAndMouse => keyboard(content),
@@ -88,6 +89,8 @@ pub(super) const fn panel_heading(panel: SettingPanel) -> &'static str {
         | SettingPanel::Chat
         | SettingPanel::Discord
         | SettingPanel::DiscordDetails => "",
+        SettingPanel::OePotoBarAutoClicker => "Auto Clicker",
+        SettingPanel::OePotoBarDoubleCc => "Double CC",
     }
 }
 
@@ -479,6 +482,30 @@ fn binding_field(
             reset,
             MenuAction::SettingsResetKey(index as u16),
         )?;
+    }
+    Ok(())
+}
+
+/// Each OePotoBar tool shows its options, then the key that drives it.
+fn oepotobar(content: &mut Content<'_, '_>) -> Result<(), PaintError> {
+    use launcher::menu::settings_options::BindingId;
+    for (panel, description, key) in [
+        (
+            SettingPanel::OePotoBarAutoClicker,
+            "Clicks for you while you play. Many servers ban auto clickers.",
+            BindingId::AutoClicker,
+        ),
+        (
+            SettingPanel::OePotoBarDoubleCc,
+            "Hits twice with slot 2, then once with your weapon.",
+            BindingId::DoubleCc,
+        ),
+    ] {
+        content.heading(panel_heading(panel), description)?;
+        options(content, panel)?;
+        if let Some(row) = key.row(false) {
+            binding(content, row, key.name())?;
+        }
     }
     Ok(())
 }

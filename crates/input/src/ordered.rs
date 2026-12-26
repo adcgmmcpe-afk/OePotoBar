@@ -89,6 +89,12 @@ impl ActionButtons {
         self
     }
 
+    /// Replaces the event-time state of one action.
+    pub(crate) const fn with_held(mut self, action: Action, held: bool) -> Self {
+        self.held[action as usize] = held;
+        self
+    }
+
     /// Returns the event-time modifiers; edges without a desktop event carry none.
     pub const fn modifiers(self) -> ModifierChord {
         self.modifiers

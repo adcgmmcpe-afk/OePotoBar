@@ -13,6 +13,12 @@ pub(crate) fn apply(
         WINIT_WINDOWS.with_borrow(|windows| {
             if let Some(window) = windows.get_window(event.window) {
                 window.set_window_icon(Some(icon.clone()));
+                // Windows keeps the taskbar's large icon apart from the title bar's.
+                #[cfg(windows)]
+                winit::platform::windows::WindowExtWindows::set_taskbar_icon(
+                    &**window,
+                    Some(icon.clone()),
+                );
             }
         });
     }

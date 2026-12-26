@@ -22,6 +22,11 @@ impl FinalizedInput {
         self.0.as_ref()
     }
 
+    /// Borrows the frame for an overlay in this crate.
+    pub(crate) fn snapshot_mut(&mut self) -> Option<&mut ActionSnapshot> {
+        self.0.as_mut()
+    }
+
     /// Returns movement after input routing and filtering.
     #[must_use]
     pub fn movement(&self) -> [f32; 2] {

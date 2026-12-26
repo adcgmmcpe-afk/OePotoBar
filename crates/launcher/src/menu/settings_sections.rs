@@ -55,6 +55,7 @@ macro_rules! sections {
 sections! {
     Accessibility => "accessibility_forced_index", 2, Some("options.accessibility.title"), Some("menu.accessibility.tab.title"), Some(SettingsGroup::Accessibility);
     Updates => "oepotobar_updates_index", 45, Some("Updates"), Some("Updates"), None;
+    OePotoBar => "oepotobar_gameplay_index", 50, Some("OePotoBar"), Some("OePotoBar"), None;
     General => "general_forced_index", 18, Some("options.generalTitle"), Some("menu.general.tab.title"), None;
     Game => "game_forced_index", 4, Some("createWorldScreen.game.settings"), Some("options.category.game"), None;
     Server => "server_forced_index", 1, Some("Server Settings"), Some("Server Settings"), None;

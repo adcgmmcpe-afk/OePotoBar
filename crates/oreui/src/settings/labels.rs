@@ -97,6 +97,20 @@ impl Content<'_, '_> {
             "Write detailed network, session, core and resource pack logs. Applies now and at launch. OEPOTOBAR_LOG or RUST_LOG take priority when set.".to_owned()
         } else if id == SettingId::CustomPackHotbar {
             "Use custom hotbar textures from active resource packs when available. Turn off to keep the vanilla hotbar.".to_owned()
+        } else if id == SettingId::AutoClickTrigger {
+            self.word("Hold and Toggle use the Auto Clicker key below. Mouse click works while you hold the button.")
+        } else if id == SettingId::AutoClickMinCps {
+            self.word("Each click picks a random speed between the minimum and the maximum.")
+        } else if id == SettingId::AutoClickBreakBlock {
+            self.word("Holding left click on a block breaks it instead of clicking it.")
+        } else if id == SettingId::AutoClickRightButton {
+            self.word("Clicks with the right button instead of the left one.")
+        } else if id == SettingId::AutoClickPriming {
+            self.word("The first click is doubled each time you start clicking.")
+        } else if id == SettingId::AutoClickInInventory {
+            self.word("Also clicks while your inventory or a chest is open.")
+        } else if id == SettingId::DoubleCc {
+            self.word("Press the Double CC key below to run it.")
         } else if id == SettingId::RecordNetworkSession {
             "Save each new server session's packets to the logs folder. The recording contains chat messages and player names. It stays on this device and is never uploaded.".to_owned()
         } else if description.is_empty() {

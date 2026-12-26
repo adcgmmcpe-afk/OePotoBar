@@ -323,7 +323,7 @@ fn focused_category_outline_stays_clipped_to_its_sidebar_viewport() {
     let mut view = MenuView::new(true, "Player".into());
     view.settings.section = section_index(TABS[at("keyboard_and_mouse_forced_index")].section);
     view.focused_action = Some(action);
-    let bounds = [20.0, 20.0, 420.0, 300.0];
+    let bounds = [20.0, 20.0, 420.0, 340.0];
     let (scrolls, hits, _) = paint(HashMap::new(), |canvas| {
         draw(canvas, &view, bounds, &|_| None, None).unwrap();
     });
@@ -447,4 +447,13 @@ fn social_group_starts_at_chat_without_party() {
     let chat = position(SettingSection::Chat).unwrap();
     assert_eq!(TABS[chat].group, Some("options.social"));
     assert_eq!(position(SettingSection::Discord), Some(chat + 1));
+}
+
+/// The OePotoBar page belongs to the Gameplay group, directly below Updates.
+#[test]
+fn oepotobar_page_sits_in_the_gameplay_group() {
+    let page = at("oepotobar_gameplay_index");
+    assert_eq!(TABS[0].group, Some("Gameplay"));
+    assert!(TABS[1..=page].iter().all(|tab| tab.group.is_none()));
+    assert_eq!(page, at("oepotobar_updates_index") + 1);
 }

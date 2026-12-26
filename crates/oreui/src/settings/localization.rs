@@ -134,6 +134,41 @@ pub(super) fn french_text(key: &str) -> Option<&'static str> {
         "hbui.Settings.category.social" | "options.social" => "Social",
         "hbui.Settings.category.general" => "Général",
         "Updates" => "Mises à jour",
+        "Mouse click" => "Clic souris",
+        "Minimum CPS" => "CPS minimum",
+        "Maximum CPS" => "CPS maximum",
+        "Clicks with the right button instead of the left one." => {
+            "Clique avec le bouton droit au lieu du gauche."
+        }
+        "The first click is doubled each time you start clicking." => {
+            "Le premier clic est doublé à chaque fois que vous commencez à cliquer."
+        }
+        "Also clicks while your inventory or a chest is open." => {
+            "Clique aussi quand votre inventaire ou un coffre est ouvert."
+        }
+        "Repeat while held" => "Répéter en maintenant",
+        "Slot 1 (weapon)" => "Emplacement 1 (arme)",
+        "Slot 2 (switch)" => "Emplacement 2 (switch)",
+        "Auto Clicker key" => "Touche de l'Auto Clicker",
+        "Double CC key" => "Touche du Double CC",
+        "Clicks for you while you play. Many servers ban auto clickers." => {
+            "Clique à votre place en jeu. Beaucoup de serveurs bannissent les autoclicks."
+        }
+        "Hits twice with slot 2, then once with your weapon." => {
+            "Frappe deux fois avec l'emplacement 2, puis une fois avec l'arme."
+        }
+        "Hold and Toggle use the Auto Clicker key below. Mouse click works while you hold the button." => {
+            "Hold et Toggle utilisent la touche ci-dessous. Clic souris marche tant que le bouton est maintenu."
+        }
+        "Each click picks a random speed between the minimum and the maximum." => {
+            "Chaque clic prend une vitesse au hasard entre le minimum et le maximum."
+        }
+        "Holding left click on a block breaks it instead of clicking it." => {
+            "Rester appuyé sur un bloc le casse au lieu de cliquer dessus."
+        }
+        "Press the Double CC key below to run it." => {
+            "Appuyez sur la touche du Double CC ci-dessous pour le lancer."
+        }
         "Shaders" => "Shaders",
         "Mods" => "Mods",
         "Server" => "Serveur",

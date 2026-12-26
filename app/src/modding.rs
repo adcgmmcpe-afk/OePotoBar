@@ -523,6 +523,14 @@ fn configure_systems(app: &mut App, watching: bool) {
             .before(ClientFrameSet::UiPublication)
             .before(crate::environment::update_atmosphere_frame),
     );
+    app.init_resource::<crate::autoclick::InventoryClicks>();
+    // Mods filter the physical buttons first, so automatic clicks never reach them as real ones.
+    app.add_systems(
+        Update,
+        crate::autoclick::drive
+            .in_set(client_state::ModCameraInputSet)
+            .after(drive_mod),
+    );
     app.add_systems(Update, inventory::apply_inventory_requests.after(drive_mod))
         .add_systems(Update, bindings::apply_binding_writes.after(drive_mod));
 }

@@ -152,6 +152,10 @@ bindings! {
     // Vanilla 1.26.70 defaults to F and the controller's X.
     SwapOffhand => "key.swapOffhand", None, Some(DeviceRow::Extra(12, Some(PhysicalControl::KeyboardUsage(0x09)))), Some(DeviceRow::Extra(7, Some(PhysicalControl::GamepadButton(3)))),
         None, true, None;
+    AutoClicker => "key.autoClicker", None, Some(DeviceRow::Extra(13, Some(PhysicalControl::KeyboardUsage(0x1b)))), None,
+        None, true, Some("Auto Clicker key");
+    DoubleCc => "key.doubleCc", None, Some(DeviceRow::Extra(14, Some(PhysicalControl::KeyboardUsage(0x06)))), None,
+        None, true, Some("Double CC key");
     CycleItemLeft => "key.cycleItemLeft", Some(Action::HotbarPrevious), None, Some(DeviceRow::Action(6)),
         None, false, None;
     CycleItemRight => "key.cycleItemRight", Some(Action::HotbarNext), None, Some(DeviceRow::Action(7)),

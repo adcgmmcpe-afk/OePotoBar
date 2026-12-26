@@ -2050,11 +2050,6 @@ literal = "target"
 reason = "Cargo JSON message schema field identifying the built artifact."
 
 [[identifier_literal_exceptions]]
-path = "tools/devtool/src/ci.rs"
-literal = "oepotobar"
-reason = "Cargo workspace package name in the checked CI package-policy table."
-
-[[identifier_literal_exceptions]]
 path = "tools/dist/src/lib.rs"
 literal = "cookie"
 reason = "Distribution exclusion grammar recognizes credential filename markers."
@@ -2068,16 +2063,6 @@ reason = "MCP JSON Schema primitive type vocabulary."
 path = "tools/release-manifest/src/main.rs"
 literal = "sign"
 reason = "Release-manifest command grammar selects the signing operation."
-
-[[identifier_literal_exceptions]]
-path = "tools/workspace-declarations/src/lib.rs"
-literal = "oepotobar"
-reason = "Cargo package-metadata namespace for checked workspace declarations."
-
-[[identifier_literal_exceptions]]
-path = "tools/devtool/src/capture.rs"
-literal = "oepotobar"
-reason = "Cargo package name selecting the client binary in the artifact-message schema."
 
 [[identifier_literal_exceptions]]
 path = "crates/client-ui/src/ui_runtime/presentation/debug_overlay.rs"

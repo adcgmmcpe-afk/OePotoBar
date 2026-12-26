@@ -206,9 +206,14 @@ pub(crate) fn drive_inventory_ui_actions(
     mut runtime: ResMut<UiRuntimeResource>,
     mut focus: Option<ResMut<client_state::CursorFocus>>,
     driven: Option<Res<client_state::DrivenInput>>,
-    consent: Option<Res<client_state::ConsentInput>>,
     owner: InputOwner,
+    (consent, clicks): (
+        Option<Res<client_state::ConsentInput>>,
+        Option<ResMut<crate::autoclick::InventoryClicks>>,
+    ),
 ) {
+    // A click this screen cannot take now is dropped, never kept for a later one.
+    let clicks = clicks.map(|mut clicks| std::mem::take(&mut *clicks));
     let input_available = !consent.is_some_and(|consent| consent.0)
         && (driven.is_some()
             || (window.focused && focus.as_ref().is_none_or(|focus| focus.available())));
@@ -277,6 +282,12 @@ pub(crate) fn drive_inventory_ui_actions(
     if runtime.screen_state().controller.position().is_none() {
         edges.primary_released |= primary_edge == Some(ButtonState::Released);
         edges.secondary_released |= secondary_edge == Some(ButtonState::Released);
+    }
+    if let Some(clicks) = clicks {
+        edges.primary_pressed |= clicks.pressed[0];
+        edges.secondary_pressed |= clicks.pressed[1];
+        edges.primary_released |= clicks.released[0];
+        edges.secondary_released |= clicks.released[1];
     }
     apply_inventory_pointer(
         &mut player_runtime,

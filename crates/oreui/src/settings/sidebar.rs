@@ -69,6 +69,7 @@ const fn tab(section: launcher::menu::settings_sections::SettingSection) -> Tab 
         Touch => (Some(SETTINGS_ICONS[3]), [147, 145, 132], Glyph::Grid, None),
         Chat => (None, [74, 144, 226], Glyph::Chat, Some("options.social")),
         Discord => (None, [88, 101, 242], Glyph::Discord, None),
+        OePotoBar => (None, [30, 111, 235], Glyph::Gamepad, None),
         General => (Some(SETTINGS_ICONS[4]), [152, 100, 50], Glyph::Grid, None),
         Updates => (None, [64, 113, 78], Glyph::Download, None),
         Game => (None, [97, 141, 64], Glyph::Gamepad, None),

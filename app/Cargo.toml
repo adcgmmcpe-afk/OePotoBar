@@ -8,6 +8,7 @@ publish = false
 [package.metadata.oepotobar]
 platform-specific = ["macos", "windows"]
 reads = [
+    "assets/branding/icon.ico",
     "crates/mod-api/native-render-v1.json",
     "assets/cinnangles-sans-source.json",
     "assets/vanilla-source.json",

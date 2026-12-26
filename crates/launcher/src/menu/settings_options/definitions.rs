@@ -346,6 +346,21 @@ const fn dropdown(
     )
 }
 
+/// What starts the auto clicker, in [`ui::AutoClickTrigger::from_value`] order.
+const AUTO_CLICK_TRIGGERS: &[SettingChoice] = &[
+    SettingChoice {
+        name: "auto_click_trigger_radio_button",
+        label: "Mouse click",
+    },
+    SettingChoice {
+        name: "auto_click_trigger_radio_key_toggle",
+        label: "Toggle",
+    },
+    SettingChoice {
+        name: "auto_click_trigger_radio_key_hold",
+        label: "Hold",
+    },
+];
 const PERSPECTIVES: &[SettingChoice] = &[
     SettingChoice {
         name: "thirdperson_radio_first",
@@ -669,5 +684,29 @@ settings! {
         [(SettingPanel::Touch, 3)], [], None, None;
     TouchToggleSneak => "touch_toggle_sneak", toggle("Tap to toggle crouch", false),
         [(SettingPanel::Touch, 4)], [], None, None;
+    AutoClicker => "auto_clicker", toggle("Auto Clicker", false),
+        [(SettingPanel::OePotoBarAutoClicker, 0)], [], None, None;
+    AutoClickTrigger => "auto_click_trigger", dropdown("Activation", AUTO_CLICK_TRIGGERS, 0),
+        [(SettingPanel::OePotoBarAutoClicker, 1)], [], None, None;
+    AutoClickMinCps => "auto_click_min_cps", slider("Minimum CPS", 1, 20, 14),
+        [(SettingPanel::OePotoBarAutoClicker, 2)], [], None, None;
+    AutoClickMaxCps => "auto_click_max_cps", slider("Maximum CPS", 1, 20, 18),
+        [(SettingPanel::OePotoBarAutoClicker, 3)], [], None, None;
+    AutoClickBreakBlock => "auto_click_break_block", toggle("Break Block", true),
+        [(SettingPanel::OePotoBarAutoClicker, 4)], [], None, None;
+    AutoClickRightButton => "auto_click_right_button", toggle("Right button", false),
+        [(SettingPanel::OePotoBarAutoClicker, 5)], [], None, None;
+    AutoClickPriming => "auto_click_priming", toggle("Priming", false),
+        [(SettingPanel::OePotoBarAutoClicker, 6)], [], None, None;
+    AutoClickInInventory => "auto_click_in_inventory", toggle("Click in inventory", false),
+        [(SettingPanel::OePotoBarAutoClicker, 7)], [], None, None;
+    DoubleCc => "double_cc", toggle("Double CC", false),
+        [(SettingPanel::OePotoBarDoubleCc, 0)], [], None, None;
+    DoubleCcRepeat => "double_cc_repeat", toggle("Repeat while held", true),
+        [(SettingPanel::OePotoBarDoubleCc, 1)], [], None, None;
+    DoubleCcWeaponSlot => "double_cc_weapon_slot", slider("Slot 1 (weapon)", 1, 9, 1),
+        [(SettingPanel::OePotoBarDoubleCc, 2)], [], None, None;
+    DoubleCcSwitchSlot => "double_cc_switch_slot", slider("Slot 2 (switch)", 1, 9, 7),
+        [(SettingPanel::OePotoBarDoubleCc, 3)], [], None, None;
 
 }

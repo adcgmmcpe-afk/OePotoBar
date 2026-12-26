@@ -3,6 +3,7 @@ pub mod args;
 pub mod asset_bindings;
 mod audio;
 mod audio_observations;
+mod autoclick;
 mod block_entities;
 mod block_selection;
 mod block_use;

@@ -338,8 +338,61 @@ impl Default for VideoSettings {
     }
 }
 
+/// What makes the auto clicker click.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AutoClickTrigger {
+    /// Holding the clicked mouse button.
+    #[default]
+    Button,
+    /// Its key turns clicking on and off.
+    KeyToggle,
+    /// Holding its key.
+    KeyHold,
+}
+
+impl AutoClickTrigger {
+    /// Resolves the saved dropdown index.
+    pub const fn from_value(value: i32) -> Self {
+        match value {
+            1 => Self::KeyToggle,
+            2 => Self::KeyHold,
+            _ => Self::Button,
+        }
+    }
+}
+
+/// The auto clicker's saved choices.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AutoClickSettings {
+    pub enabled: bool,
+    pub trigger: AutoClickTrigger,
+    /// The two ends of the clicks-per-second range, in either order.
+    pub cps: [u8; 2],
+    /// Holding the attack button on a block breaks it instead of clicking it.
+    pub break_block: bool,
+    /// Clicks the use button instead of the attack button.
+    pub right_button: bool,
+    /// Starting to click clicks twice at once.
+    pub priming: bool,
+    /// Also clicks while a container screen is open.
+    pub in_inventory: bool,
+}
+
+/// The Double CC macro's saved choices.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DoubleCcSettings {
+    pub enabled: bool,
+    /// Holding the key repeats the macro.
+    pub repeat: bool,
+    /// Zero-based hotbar slots.
+    pub weapon_slot: u8,
+    pub switch_slot: u8,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GameplaySettings {
+    pub auto_click: AutoClickSettings,
+    pub double_cc: DoubleCcSettings,
     pub default_perspective: PerspectiveMode,
     /// Sprint key toggles a persistent sprint instead of requiring hold.
     pub toggle_sprint: bool,
@@ -362,6 +415,8 @@ pub struct GameplaySettings {
 impl Default for GameplaySettings {
     fn default() -> Self {
         Self {
+            auto_click: AutoClickSettings::default(),
+            double_cc: DoubleCcSettings::default(),
             default_perspective: PerspectiveMode::default(),
             toggle_sprint: false,
             always_sprint: false,

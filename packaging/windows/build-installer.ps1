@@ -41,10 +41,9 @@ if (-not (Test-Path $font)) { throw "missing $font" }
 Copy-Item $font (Join-Path $resources "fonts")
 
 $icon = Join-Path $outPath "oepotobar.ico"
-magick -background none -density 384 (Join-Path $PSScriptRoot "../icons/oepotobar.svg") -define icon:auto-resize=256,128,64,48,32,16 $icon
-if ($LASTEXITCODE -ne 0) { throw "icon rendering failed" }
+Copy-Item -LiteralPath (Join-Path $root "assets/branding/icon.ico") $icon
 $logo = Join-Path $outPath "oepotobar.png"
-magick -background none (Join-Path $PSScriptRoot "../icons/oepotobar.svg") -resize 64x64 $logo
+magick -background none (Join-Path $root "assets/branding/icon.png") -resize 64x64 $logo
 if ($LASTEXITCODE -ne 0) { throw "logo rendering failed" }
 & (Join-Path $PSScriptRoot "set-executable-icon.ps1") -Executable (Join-Path $payload "oepotobar.exe") -Icon $icon
 

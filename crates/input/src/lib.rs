@@ -5,6 +5,7 @@ pub mod action_filter;
 mod axes;
 mod binding;
 mod button_events;
+pub mod click_overlay;
 mod desktop;
 mod device;
 pub mod finalized;
