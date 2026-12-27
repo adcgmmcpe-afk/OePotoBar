@@ -76,16 +76,29 @@ pub(crate) struct TransparentChunkFaceMetric {
 impl TransparentChunkFaceMetric {
     /// Larger is drawn first; comparable only between faces of the same sub-chunk.
     pub(crate) fn distance(self, centroid: Vec3) -> f32 {
+        self.anchor_distance(Self::pack(centroid - self.origin))
+    }
+
+    /// The camera-independent point `key`'s face orders by, for [`Self::anchor_distance`].
+    pub(in crate::chunk) fn anchor(key: SubChunkKey, centroid: Vec3) -> Vec3 {
+        Self::pack(centroid - Vec3::from_array(chunk_origin(key).map(|value| value as f32)))
+    }
+
+    fn pack(local: Vec3) -> Vec3 {
         // Vanilla packs the emitted-vertex
         // mean in chunk-local space; vanilla decodes it before face sorting.
         // Quantize only this ordering anchor, never the rendered geometry.
-        let local = Vec3::from_array((centroid - self.origin).to_array().map(|value| {
+        Vec3::from_array(local.to_array().map(|value| {
             ((value + CENTROID_PACK_BIAS) * CENTROID_PACK_SCALE)
                 .trunc()
                 .clamp(0.0, CENTROID_PACK_MAX)
                 / CENTROID_PACK_SCALE
                 - CENTROID_PACK_BIAS
-        }));
+        }))
+    }
+
+    /// [`Self::distance`] for a face whose anchor is already packed.
+    pub(in crate::chunk) fn anchor_distance(self, local: Vec3) -> f32 {
         match self.direction {
             None => (local + self.origin - self.camera).length_squared(),
             // Within one sub-chunk the camera and origin terms of the grid projection are

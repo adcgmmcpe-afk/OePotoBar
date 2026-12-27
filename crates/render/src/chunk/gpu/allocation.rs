@@ -149,6 +149,7 @@ impl ChunkGpuArena {
             transparent_slot_refs: INITIAL_TRANSPARENT_SLOT_REFS,
             bind_group: None,
             transparent_bind_group: None,
+            transparent_mixed_bind_group: None,
             bind_group_buffers: None,
             quad_capacity: INITIAL_ARENA_CAPACITIES.quads,
             geometry_stream_capacity: INITIAL_ARENA_CAPACITIES.geometry_stream_words,

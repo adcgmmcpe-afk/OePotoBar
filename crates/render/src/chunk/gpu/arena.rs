@@ -129,6 +129,8 @@ pub(in crate::chunk) struct ChunkGpuArena {
     pub(in crate::chunk) transparent_slot_refs: usize,
     pub(in crate::chunk) bind_group: Option<BindGroup>,
     pub(in crate::chunk) transparent_bind_group: Option<BindGroup>,
+    /// The transparent bindings with batched face references in place of the sorted water refs.
+    pub(in crate::chunk) transparent_mixed_bind_group: Option<BindGroup>,
     pub(in crate::chunk) bind_group_buffers: Option<ChunkBindGroupBuffers>,
     pub(in crate::chunk) quad_capacity: usize,
     pub(in crate::chunk) geometry_stream_capacity: usize,

@@ -39,6 +39,8 @@ pub(crate) struct ChunkPipeline {
     pub(in crate::chunk) model_variants: Variants<RenderPipeline, ChunkPipelineSpecializer>,
     /// Sorted transparent liquid and model draws, one pipeline so they never switch programs.
     pub(in crate::chunk) transparent_variants: Variants<RenderPipeline, ChunkPipelineSpecializer>,
+    /// [`Self::transparent_variants`] reading each instance's face from bound references.
+    pub(in crate::chunk) mixed_variants: Variants<RenderPipeline, ChunkPipelineSpecializer>,
     pub(in crate::chunk) depth_liquid_variants: Variants<RenderPipeline, ChunkPipelineSpecializer>,
     pub(in crate::chunk) bind_group_layout: BindGroupLayoutDescriptor,
     pub(in crate::chunk) transparent_bind_group_layout: BindGroupLayoutDescriptor,
@@ -90,12 +92,26 @@ impl FromWorld for ChunkPipeline {
             variants: Variants::new(ChunkPipelineSpecializer, descriptor),
             solid_variants: Variants::new(ChunkPipelineSpecializer, solid_descriptor),
             model_variants: Variants::new(ChunkPipelineSpecializer, model_descriptor),
+            mixed_variants: Variants::new(
+                ChunkPipelineSpecializer,
+                face_reference_descriptor(&transparent_descriptor),
+            ),
             transparent_variants: Variants::new(ChunkPipelineSpecializer, transparent_descriptor),
             depth_liquid_variants: Variants::new(ChunkPipelineSpecializer, depth_liquid_descriptor),
             bind_group_layout,
             transparent_bind_group_layout,
         }
     }
+}
+
+/// Draws transparent faces from bound references instead of consecutive addresses.
+pub(in crate::chunk) fn face_reference_descriptor(
+    source: &RenderPipelineDescriptor,
+) -> RenderPipelineDescriptor {
+    let mut descriptor = source.clone();
+    descriptor.vertex.entry_point = Some("vertex_blocks".into());
+    descriptor.vertex.shader_defs.push("MOD_BLOCKS".into());
+    descriptor
 }
 
 /// Reuses all raster state and reconstruction, changing only how the vertex addresses arrive.
@@ -587,6 +603,9 @@ impl crate::pipeline_warmup::PrewarmPipelines for ChunkPipeline {
             &mut self.depth_liquid_variants,
         ] {
             ids.push(variants.specialize(cache, key(false))?);
+        }
+        if !self.compact {
+            ids.push(self.mixed_variants.specialize(cache, key(false))?);
         }
         if self.unit_supported {
             for variants in &mut self.unit_variants {

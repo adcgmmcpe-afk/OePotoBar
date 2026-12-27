@@ -7,11 +7,13 @@ use crate::chunk::*;
 use bevy::render::render_resource::CachedRenderPipelineId;
 use render_scene::{ChunkRenderInstance, ChunkTextureAssetIdentity, ChunkTextureAssets};
 
+mod batch;
 mod command;
 pub(crate) mod plan;
 #[cfg(test)]
 mod tests;
 
+use batch::{BatchInput, GeometryIdentity, MixedBatches};
 pub(in crate::chunk) use command::DrawMixedTerrainCommands;
 use plan::{MixedTerrainSegment, merge_faces};
 
@@ -47,14 +49,22 @@ struct MixedTerrainDraw {
     /// Water segment ranges are relative to this snapshot range.
     water_range: Range<u32>,
     pipeline: CachedRenderPipelineId,
-    segments: Arc<[MixedTerrainSegment]>,
+    order: MixedDrawOrder,
+}
+
+/// How a draw interleaves its two streams.
+enum MixedDrawOrder {
+    /// One instanced draw through [`MixedBatches`]' references.
+    Batched,
+    /// One draw per run, for devices without a storage slot for the references.
+    Segments(Arc<[MixedTerrainSegment]>),
 }
 
 #[derive(Default)]
 struct MixedFrameStats {
     chunks: usize,
     refs: usize,
-    segments: usize,
+    draws: usize,
     address_fallbacks: usize,
     reference_budget_fallbacks: usize,
     segment_budget_fallbacks: usize,
@@ -64,6 +74,7 @@ struct MixedFrameStats {
 pub(in crate::chunk) struct MixedTerrainRuntime {
     frame: Vec<MixedTerrainDraw>,
     cache: HashMap<SubChunkKey, CachedMixedPlan>,
+    batches: MixedBatches,
     planned_refs: usize,
     stats: MixedFrameStats,
     last_diagnostic: Option<Instant>,
@@ -72,11 +83,17 @@ pub(in crate::chunk) struct MixedTerrainRuntime {
 impl MixedTerrainRuntime {
     pub(in crate::chunk) fn begin_frame(&mut self) {
         self.frame.clear();
+        self.batches.begin_frame();
         self.planned_refs = 0;
         self.stats = MixedFrameStats::default();
     }
 
-    pub(in crate::chunk) fn finish_frame(&mut self) {
+    /// The references batched draws bind in place of the sorted water refs.
+    pub(in crate::chunk) fn reference_buffer(&self) -> Option<&Buffer> {
+        self.batches.buffer()
+    }
+
+    pub(in crate::chunk) fn finish_frame(&mut self, device: &RenderDevice, queue: &RenderQueue) {
         let retained = self
             .frame
             .iter()
@@ -84,6 +101,7 @@ impl MixedTerrainRuntime {
             .collect::<HashSet<_>>();
         self.cache.retain(|key, _| retained.contains(key));
         let now = Instant::now();
+        self.batches.finish_frame(device, queue, now);
         if self.stats.chunks
             + self.stats.address_fallbacks
             + self.stats.reference_budget_fallbacks
@@ -99,7 +117,7 @@ impl MixedTerrainRuntime {
         bevy::log::info!(
             chunks = self.stats.chunks,
             refs = self.stats.refs,
-            segments = self.stats.segments,
+            draws = self.stats.draws,
             address_fallbacks = self.stats.address_fallbacks,
             reference_budget_fallbacks = self.stats.reference_budget_fallbacks,
             segment_budget_fallbacks = self.stats.segment_budget_fallbacks,
@@ -120,6 +138,7 @@ impl MixedTerrainRuntime {
         snapshot: &TransparentOrderedSnapshot,
         group: &TransparentLiquidPhaseGroup,
         pipeline: CachedRenderPipelineId,
+        batched: bool,
     ) -> Option<u32> {
         let budget_fallbacks =
             self.stats.reference_budget_fallbacks + self.stats.segment_budget_fallbacks;
@@ -134,6 +153,7 @@ impl MixedTerrainRuntime {
             snapshot,
             group,
             pipeline,
+            batched,
         );
         if result.is_none()
             && budget_fallbacks
@@ -157,6 +177,7 @@ impl MixedTerrainRuntime {
         snapshot: &TransparentOrderedSnapshot,
         group: &TransparentLiquidPhaseGroup,
         pipeline: CachedRenderPipelineId,
+        batched: bool,
     ) -> Option<u32> {
         let water = snapshot.key.allocation(group.key)?;
         if water.mesh_generation != allocation.generation
@@ -188,6 +209,38 @@ impl MixedTerrainRuntime {
             .refs()
             .get(group.ref_range.start as usize..group.ref_range.end as usize)?;
         let refs = order.words.len().checked_add(water_refs.len())?;
+        if batched {
+            let faces = self.batches.plan(
+                BatchInput {
+                    identity: GeometryIdentity {
+                        asset: identity.asset_identity,
+                        model: identity.model.clone(),
+                        water: identity.water.clone(),
+                    },
+                    camera,
+                    class: identity.class,
+                    instance,
+                    allocation,
+                    model_words: &order.words,
+                    model_revision: order.revision,
+                    assets,
+                },
+                Instant::now(),
+            )?;
+            self.stats.draws += 1;
+            return self.push(
+                faces,
+                MixedTerrainDraw {
+                    identity,
+                    view_entity,
+                    water_generation: snapshot.generation(),
+                    water_slot: snapshot.buffer_slot(),
+                    water_range: group.ref_range.clone(),
+                    pipeline,
+                    order: MixedDrawOrder::Batched,
+                },
+            );
+        }
         // A far plan survives camera motion within its class; only changed inputs merge again.
         let segments = if let Some(cache) = self
             .cache
@@ -207,7 +260,7 @@ impl MixedTerrainRuntime {
                 group.key,
                 camera,
                 faces,
-                MAX_MIXED_TERRAIN_SEGMENTS_PER_FRAME.saturating_sub(self.stats.segments),
+                MAX_MIXED_TERRAIN_SEGMENTS_PER_FRAME.saturating_sub(self.stats.draws),
             ) else {
                 self.stats.segment_budget_fallbacks += 1;
                 return None;
@@ -223,24 +276,30 @@ impl MixedTerrainRuntime {
             );
             segments
         };
-        if self.stats.segments.saturating_add(segments.len()) > MAX_MIXED_TERRAIN_SEGMENTS_PER_FRAME
-        {
+        if self.stats.draws.saturating_add(segments.len()) > MAX_MIXED_TERRAIN_SEGMENTS_PER_FRAME {
             self.stats.segment_budget_fallbacks += 1;
             return None;
         }
+        self.stats.draws += segments.len();
+        self.push(
+            refs,
+            MixedTerrainDraw {
+                identity,
+                view_entity,
+                water_generation: snapshot.generation(),
+                water_slot: snapshot.buffer_slot(),
+                water_range: group.ref_range.clone(),
+                pipeline,
+                order: MixedDrawOrder::Segments(segments),
+            },
+        )
+    }
+
+    fn push(&mut self, refs: usize, draw: MixedTerrainDraw) -> Option<u32> {
         let index = u32::try_from(self.frame.len()).ok()?;
         self.stats.chunks += 1;
         self.stats.refs += refs;
-        self.stats.segments += segments.len();
-        self.frame.push(MixedTerrainDraw {
-            identity,
-            view_entity,
-            water_generation: snapshot.generation(),
-            water_slot: snapshot.buffer_slot(),
-            water_range: group.ref_range.clone(),
-            pipeline,
-            segments,
-        });
+        self.frame.push(draw);
         Some(index)
     }
 }

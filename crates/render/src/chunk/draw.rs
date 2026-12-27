@@ -643,10 +643,11 @@ pub(in crate::chunk) fn queue_transparent_chunks(
     mut pipeline: ResMut<ChunkPipeline>,
     mut transparent_phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     draw_functions: Res<DrawFunctions<Transparent3d>>,
-    (render_adapter, adapter_info, render_device): (
+    (render_adapter, adapter_info, render_device, render_queue): (
         Res<RenderAdapter>,
         Res<RenderAdapterInfo>,
         Res<RenderDevice>,
+        Res<RenderQueue>,
     ),
     views: Query<ChunkViewQuery>,
     allocations: Query<&GpuChunkAllocation>,
@@ -704,6 +705,16 @@ pub(in crate::chunk) fn queue_transparent_chunks(
             .specialize(&pipeline_cache, key)
         else {
             continue;
+        };
+        // Compact devices have no storage slot for the batched references.
+        let batched = !pipeline.compact;
+        let mixed_pipeline_id = if batched {
+            let Ok(id) = pipeline.mixed_variants.specialize(&pipeline_cache, key) else {
+                continue;
+            };
+            id
+        } else {
+            pipeline_id
         };
         debug_assert_eq!(visible.view(), Some(view_entity));
         let models = visible.models();
@@ -770,7 +781,8 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                     &texture_assets,
                     committed,
                     group,
-                    pipeline_id,
+                    mixed_pipeline_id,
+                    batched,
                 )
             {
                 merged[model_index] = true;
@@ -780,7 +792,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                         sorting_info:
                             bevy::core_pipeline::core_3d::TransparentSortingInfo3d::AlwaysOnTop,
                         entity: (entity, main),
-                        pipeline: pipeline_id,
+                        pipeline: mixed_pipeline_id,
                         draw_function: mixed_draw,
                         distance: transparent_model_phase_distance(&rangefinder, group.key),
                         batch_range: 0..1,
@@ -839,7 +851,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
             );
         }
     }
-    mixed.finish_frame();
+    mixed.finish_frame(&render_device, &render_queue);
     unsorted.finish_frame();
 }
 

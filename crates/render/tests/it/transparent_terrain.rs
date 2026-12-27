@@ -1,4 +1,4 @@
-//! Sorted and direct water draws and model draws through the shared transparent pipeline
+//! Sorted, direct and batched water draws and model draws through the shared transparent pipeline
 //! produce the pixels of the liquid and model programs it composes, drawn in the same order
 //! through their own pipelines.
 use crate::{chunk_constants, gpu_snapshot, material_shader, shader_source, solid_terrain_raster};
@@ -83,9 +83,22 @@ impl Fixture {
         // as they do in a sorted snapshot.
         let refs = (0..WATER_QUADS)
             .rev()
-            .flat_map(|quad| bytemuck::cast::<_, [u32; 2]>(PackedTransparentDrawRef::new(quad, 0)))
+            .map(|quad| bytemuck::cast::<_, [u32; 2]>(PackedTransparentDrawRef::new(quad, 0)))
             .collect::<Vec<_>>();
-        let refs = gpu.words(&refs, storage);
+        // Face references for one batched draw follow: each block's model face, then its water.
+        let refs = refs
+            .into_iter()
+            .chain((0..WATER_QUADS).flat_map(|quad| {
+                [
+                    [MODEL_INSTANCE_BASE + quad, 0],
+                    [
+                        quad | TRANSPARENT_WATER_DRAW_FLAG | TRANSPARENT_WATER_RECORD_FLAG,
+                        0,
+                    ],
+                ]
+            }))
+            .collect::<Vec<_>>();
+        let refs = gpu.words(refs.as_flattened(), storage);
         // One template per model quad: a near-top face under the water of the same block.
         let mut templates = vec![MODEL_QUADS];
         for quad in 0..MODEL_QUADS {
@@ -507,6 +520,16 @@ fn shared_transparent_pipeline_draws_water_and_models_like_their_own_pipelines()
             ("reference_vertex", "fragment_blend"),
             wgpu::FrontFace::Ccw,
         );
+        let batched = lightmap(shader_source::composed(
+            include_str!("../../src/transparent_terrain.wesl"),
+            &[defs, &["MOD_BLOCKS"]].concat(),
+        ));
+        let batched = fixture.pipeline(
+            &gpu,
+            &batched,
+            ("vertex_blocks", "fragment"),
+            wgpu::FrontFace::Ccw,
+        );
         let shared = fixture.pipeline(&gpu, &shared, ("vertex", "fragment"), wgpu::FrontFace::Ccw);
 
         // Back to front: each block's model face, then the water face above it.
@@ -535,6 +558,14 @@ fn shared_transparent_pipeline_draws_water_and_models_like_their_own_pipelines()
             ),
             Quad::Model(index) => (&shared, 0, MODEL_INSTANCE_BASE + index),
         });
+        // Batched faces name their own addresses, in the same back-to-front order.
+        let references = fixture.render(&gpu, &order, |quad| {
+            let face = match quad {
+                Quad::Model(index) => index * 2,
+                Quad::Water(index) => index * 2 + 1,
+            };
+            (&batched, 0, WATER_QUADS + face)
+        });
         let models_only = fixture.render(&gpu, &order[..1], |_| (&model, 0, MODEL_INSTANCE_BASE));
         if !defs.is_empty() {
             gpu_snapshot::save("transparent_terrain_expected", &expected);
@@ -560,6 +591,11 @@ fn shared_transparent_pipeline_draws_water_and_models_like_their_own_pipelines()
             mismatches(&expected, &direct),
             0,
             "{defs:?}: direct records"
+        );
+        assert_eq!(
+            mismatches(&expected, &references),
+            0,
+            "{defs:?}: batched references"
         );
     }
 }
