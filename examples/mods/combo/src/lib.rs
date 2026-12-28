@@ -161,7 +161,14 @@ impl State {
     fn run(&mut self, seconds: f32) {
         let Some(combo) = &mut self.combo else { return };
         let millis = seconds * 1_000.0 * self.options.speed / 100.0;
-        let (held, turn) = combo.frame(millis, self.options.up);
+        let block = if combo.mining() {
+            gameplay::read_block_target()
+                .map(|block| block.map(|center| [center.x, center.y, center.z]))
+                .map_err(drop)
+        } else {
+            Ok(None)
+        };
+        let (held, turn) = combo.frame(millis, self.options.up, block);
         let sent = automation::set_held_input(Some(automation::HeldInput {
             attack: held.attack,
             item_use: held.item_use,
