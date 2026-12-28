@@ -2789,6 +2789,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "combo-mod"
+version = "0.4.4"
+dependencies = [
+ "mod-api",
+ "serde_json",
+]
+
+[[package]]
 name = "compression-codecs"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"

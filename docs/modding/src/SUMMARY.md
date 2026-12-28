@@ -23,6 +23,7 @@
 - [Limits](reference/limits.md)
 - [Worlds and callbacks](reference/worlds.md)
 - [Action filter](reference/action-filter.md)
+- [Automation](reference/automation.md)
 - [Budget](reference/budget.md)
 - [Camera](reference/camera.md)
 - [Chat handling](reference/chat-handling.md)

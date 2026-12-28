@@ -59,6 +59,7 @@ pub use settings::{SettingsSnapshot, settings_companion};
 
 pub use packet_mod::NativeFrame;
 pub use runtime::HudTextMeasure;
+pub use runtime::cinnabar::extension::automation::HeldInput;
 pub use runtime::cinnabar::extension::input::{
     ActionBinding as InputActionBinding, BindingChange as InputBindingChange, BindingContext,
     BindingModifiers, Bindings as InputBindings,

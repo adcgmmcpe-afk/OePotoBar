@@ -1,6 +1,8 @@
 use super::*;
 use crate::{DamageShake, ModGrants};
-use cinnabar::extension::{camera::Host as _, events::Host as _, gameplay::Host as _};
+use cinnabar::extension::{
+    automation::Host as _, camera::Host as _, events::Host as _, gameplay::Host as _,
+};
 
 /// Intents need movement authority and focused gameplay, commit atomically and expire each frame.
 #[test]
@@ -967,4 +969,51 @@ fn retained_movement_output_follows_completed_callbacks_and_eligibility() {
     unfocused.focused = false;
     state.world.release_unrenewable(&unfocused);
     assert_eq!(committed(&state), (None, None, None));
+}
+
+/// Held buttons need their own grant and focused gameplay outside the mod's panel, stay across
+/// frames without a callback and end when not renewed.
+#[test]
+fn held_input_is_granted_focused_and_released_unless_renewed() {
+    let input = crate::HeldInput {
+        attack: true,
+        item_use: false,
+        hotbar_slot: Some(2),
+    };
+    let mut denied = state(ModGrants {
+        interaction: true,
+        item_use: true,
+        movement: true,
+        ..Default::default()
+    });
+    denied.controls.frame.focused = true;
+    denied.controls.frame.gameplay = true;
+    assert!(denied.set_held_input(Some(input)).unwrap().is_err());
+    let mut state = state(ModGrants {
+        automation: true,
+        ..Default::default()
+    });
+    assert!(state.set_held_input(Some(input)).unwrap().is_err());
+    assert!(state.set_held_input(None).unwrap().is_ok());
+    state.controls.frame.focused = true;
+    state.controls.frame.gameplay = true;
+    let bad_slot = crate::HeldInput {
+        hotbar_slot: Some(9),
+        ..input
+    };
+    assert!(state.set_held_input(Some(bad_slot)).unwrap().is_err());
+    state.set_held_input(Some(input)).unwrap().unwrap();
+    state.world.commit();
+    state.world.begin_frame();
+    assert_eq!(state.world.held_input, Some(input));
+    state.world.commit();
+    assert!(state.world.held_input.is_none());
+
+    state.set_held_input(Some(input)).unwrap().unwrap();
+    state.world.commit();
+    state.controls.frame.panel_open = true;
+    assert!(state.set_held_input(Some(input)).unwrap().is_err());
+    let controls = state.controls.frame.clone();
+    state.world.release_unrenewable(&controls);
+    assert!(state.world.held_input.is_none());
 }

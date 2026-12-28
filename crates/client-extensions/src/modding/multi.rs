@@ -817,6 +817,8 @@ pub fn collect_frame_outputs(runtime: &mut ModHosts) -> Merged {
 pub struct Merged {
     /// The earliest active, granted mod supplies the whole override, unset axes included.
     pub movement_input: Option<mod_host::GameplayMovementOverride>,
+    /// The earliest active, granted mod supplies both buttons and the slot.
+    pub held_input: Option<mod_host::HeldInput>,
     pub rig: Option<GameplayCameraRig>,
     pub yaw_offset: Option<f32>,
     pub perspective: Option<mod_api::native_camera::Perspective>,
@@ -848,6 +850,7 @@ impl Merged {
     /// Consumes `host`'s committed output, in load order.
     pub fn absorb(&mut self, host: &mut ModHost) {
         self.movement_input = self.movement_input.or(host.movement_input());
+        self.held_input = self.held_input.or(host.held_input());
         self.jump_pulse |= host.take_jump_pulse();
         self.jump_cancel |= host.take_jump_cancel();
         if let Some(intents) = host.movement_intents() {

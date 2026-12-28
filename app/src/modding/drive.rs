@@ -181,6 +181,7 @@ pub(super) fn drive_mod(
         gameplay.apply_native_controls(effects.as_ref(), delta, &ui);
         clear_touch_buttons(&mut presentation);
         gameplay.apply_movement_intents(None, false);
+        gameplay.apply_held_input(None, false);
         gameplay.apply_control_modes(None);
         gameplay.apply_movement_input(None, false, &ui);
         return;
@@ -195,6 +196,7 @@ pub(super) fn drive_mod(
         *action_scope = None;
         gameplay.apply_native_input(None, &ui);
         gameplay.apply_movement_intents(None, false);
+        gameplay.apply_held_input(None, false);
         gameplay.apply_control_modes(None);
         gameplay.apply_movement_input(None, false, &ui);
         if let Some(drawing) = drawing.as_deref_mut() {
@@ -628,6 +630,7 @@ pub(super) fn drive_mod(
         &ui,
     );
     gameplay.apply_movement_intents(merged.movement_intents, captured && !absorbed);
+    gameplay.apply_held_input(merged.held_input, captured && !absorbed);
     gameplay.apply_control_modes(merged.control_modes);
     gameplay.apply_movement_input(merged.movement_input, captured && !absorbed, &ui);
     send_commands(network.as_deref(), ui.session_id(), merged.commands);

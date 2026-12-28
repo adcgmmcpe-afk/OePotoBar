@@ -13,6 +13,9 @@ pub(super) struct NativeInput {
     intents_scope: Option<(u64, i32)>,
     controls: semantic_input::finalized::MovementOverlay,
     controls_scope: Option<(u64, i32)>,
+    /// A mod's attack, use and slot input, in the world scope that held it.
+    held: semantic_input::hold_overlay::HoldOverlay,
+    held_scope: Option<(u64, i32)>,
 }
 
 impl NativeInput {
@@ -220,6 +223,37 @@ impl super::gameplay::GameplayContext<'_> {
                 .is_some_and(|input| !input.authority_released)
         });
         state.hold_intents(input, scope, intents);
+    }
+
+    /// Holds attack and use and selects the slot a mod asked for while gameplay owns input;
+    /// omission releases them, and a different world starts without the previous world's holds.
+    pub(super) fn apply_held_input(&mut self, held: Option<mod_host::HeldInput>, owned: bool) {
+        let scope = self
+            .world
+            .as_ref()
+            .and_then(|world| world.stream())
+            .map(|stream| {
+                let authority = stream.authority();
+                (authority.actor_session_id(), authority.current_dimension())
+            })
+            .filter(|_| owned);
+        let (Some(state), Some(input)) = (self.native_input.as_mut(), self.input.as_mut()) else {
+            return;
+        };
+        if state
+            .held_scope
+            .zip(scope)
+            .is_some_and(|(old, new)| old != new)
+        {
+            state.held = Default::default();
+        }
+        state.held_scope = scope.or(state.held_scope);
+        let held = held.filter(|_| scope.is_some());
+        state.held.apply(
+            input,
+            held.map_or([false; 2], |held| [held.attack, held.item_use]),
+            held.and_then(|held| held.hotbar_slot),
+        );
     }
 
     /// Publishes the control modes mods renewed this frame; omission restores the player's own.

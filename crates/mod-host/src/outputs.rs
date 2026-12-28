@@ -53,6 +53,10 @@ impl ModHost {
     pub fn movement_input(&self) -> Option<crate::GameplayMovementOverride> {
         self.instance.movement_input()
     }
+    /// Held buttons and hotbar slot from the last frame callback completed in its frame.
+    pub fn held_input(&self) -> Option<crate::HeldInput> {
+        self.instance.held_input()
+    }
     /// Sprint and sneak held as if bound, from the last frame callback completed in its frame.
     pub fn movement_intents(&self) -> Option<crate::GameplayMovementIntents> {
         self.instance.movement_intents()

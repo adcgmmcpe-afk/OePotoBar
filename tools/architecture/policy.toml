@@ -658,6 +658,12 @@ allowed_dependencies = ["experience-sdk"]
 forbidden_dependencies = ["protocol", "world"]
 
 [[crates]]
+name = "combo-mod"
+path = "examples/mods/combo"
+allowed_dependencies = ["mod-api"]
+forbidden_dependencies = ["protocol", "world"]
+
+[[crates]]
 name = "hello-mod"
 path = "examples/mods/hello"
 allowed_dependencies = ["mod-api"]

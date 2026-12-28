@@ -25,6 +25,9 @@ pub(super) struct WorldState {
     /// Control modes added to the player's own, retained like `movement_input`.
     pub control_modes: Option<GameplayControlModes>,
     pending_control_modes: Option<GameplayControlModes>,
+    /// Held buttons and hotbar slot, retained like `movement_input`.
+    pub held_input: Option<crate::HeldInput>,
+    pending_held_input: Option<crate::HeldInput>,
     /// The next commit cannot renew movement output: its callback started in an earlier frame
     /// or is `init`.
     hold: bool,
@@ -54,6 +57,8 @@ impl WorldState {
             pending_movement_intents: None,
             control_modes: None,
             pending_control_modes: None,
+            held_input: None,
+            pending_held_input: None,
             hold: false,
             rig: None,
             commands: Vec::new(),
@@ -78,6 +83,7 @@ impl WorldState {
             self.pending_movement_input = transaction.pending_movement_input;
             self.pending_movement_intents = transaction.pending_movement_intents;
             self.pending_control_modes = transaction.pending_control_modes;
+            self.pending_held_input = transaction.pending_held_input;
             if !camera_blocked {
                 self.pending_rig = transaction.pending_rig;
             }
@@ -95,6 +101,7 @@ impl WorldState {
         self.pending_movement_input = None;
         self.pending_movement_intents = None;
         self.pending_control_modes = None;
+        self.pending_held_input = None;
         self.hold = false;
         self.polls = 0;
         self.sound_attempts = 0;
@@ -128,6 +135,7 @@ impl WorldState {
         let gameplay = controls.focused && controls.gameplay;
         if !gameplay || controls.panel_open {
             self.movement_input = None;
+            self.held_input = None;
         }
         if !gameplay {
             self.movement_intents = None;
@@ -140,6 +148,7 @@ impl WorldState {
         self.movement_input = None;
         self.movement_intents = None;
         self.control_modes = None;
+        self.held_input = None;
     }
 
     pub fn commit(&mut self) {
@@ -147,6 +156,7 @@ impl WorldState {
             self.movement_input = self.pending_movement_input.take();
             self.movement_intents = self.pending_movement_intents.take();
             self.control_modes = self.pending_control_modes.take();
+            self.held_input = self.pending_held_input.take();
         }
         if let Some(rig) = self.pending_rig.take() {
             self.rig = rig;
@@ -282,6 +292,27 @@ pub(super) fn validate_movement(
     );
     ensure!(finite(&movement.velocity), "invalid movement velocity");
     Ok(())
+}
+
+impl cinnabar::extension::automation::Host for State {
+    /// Stages this focused gameplay frame's buttons and slot; none releases both buttons.
+    fn set_held_input(&mut self, input: Option<crate::HeldInput>) -> Result<Result<(), String>> {
+        self.motion.write()?;
+        if !self.grants.automation {
+            return Ok(Err("automation capability denied".into()));
+        }
+        if let Some(input) = input {
+            let frame = &self.controls.frame;
+            if !(frame.focused && frame.gameplay && !frame.panel_open) {
+                return Ok(Err("held input requires focused gameplay".into()));
+            }
+            if input.hotbar_slot.is_some_and(|slot| slot > 8) {
+                return Ok(Err("hotbar slot must be 0 through 8".into()));
+            }
+        }
+        self.world.pending_held_input = input;
+        Ok(Ok(()))
+    }
 }
 
 impl cinnabar::extension::gameplay::Host for State {

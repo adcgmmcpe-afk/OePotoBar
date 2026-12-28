@@ -92,6 +92,7 @@ At most `MAX_LOADED_MODS` (4) local mods run at once.
 | --- | --- |
 | `examples/mods/hello` | The smallest `extension` mod: a HUD label and the demo key. |
 | `examples/mods/time-changer` | `environment::set_time_override` cycling local visual time, with state in a `thread_local!`. |
+| `examples/mods/combo` | An input macro: timed `automation` and movement input, a key the player chooses, and saved settings. |
 | `examples/mods/render-sample` | A WGSL post-process pass and a world-space decal, updated per frame from `gameplay::read_frame`. |
 | `examples/mods/screen-probe` | A `player-mod` package: `mod.toml`, overlay and view templates, declared keys and actions, and every event callback. |
 | `examples/mods/cosmic` | A paired mod: server guest and client part in one `.cmod`. See [Paired mods](paired-mods.md). |

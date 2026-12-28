@@ -155,6 +155,9 @@ grants! {
     /// Allows item-use pulses that skip the client's use repeat delays.
     #[permission("Item use", true)]
     pub item_use: bool,
+    /// Allows pressing attack and use and selecting hotbar slots without the player's input.
+    #[permission("Automatic actions", true)]
+    pub automation: bool,
     /// Allows local key edges, reserved bindings and the retained settings panel.
     #[permission("Controls", true)]
     pub controls: bool,
@@ -295,6 +298,7 @@ impl ModGrants {
             || self.players
             || self.camera
             || self.item_use
+            || self.automation
             || self.movement
             || self.interaction
             || self.inventory
@@ -409,6 +413,7 @@ mod tests {
         for name in [
             "camera",
             "item_use",
+            "automation",
             "interaction",
             "packets",
             "controls",

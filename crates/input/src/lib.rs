@@ -9,6 +9,7 @@ pub mod click_overlay;
 mod desktop;
 mod device;
 pub mod finalized;
+pub mod hold_overlay;
 pub mod identity;
 mod ordered;
 mod router;

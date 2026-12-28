@@ -915,6 +915,15 @@ impl Instance {
             .filter(|_| self.is_active() && self.store.data().grants.movement)
     }
 
+    /// Returns the granted buttons and slot from the last callback completed in its frame.
+    pub(super) fn held_input(&self) -> Option<crate::HeldInput> {
+        self.store
+            .data()
+            .world
+            .held_input
+            .filter(|_| self.is_active() && self.store.data().grants.automation)
+    }
+
     /// Returns the granted movement intents from the last callback completed in its frame.
     pub(super) fn movement_intents(&self) -> Option<crate::GameplayMovementIntents> {
         self.store
