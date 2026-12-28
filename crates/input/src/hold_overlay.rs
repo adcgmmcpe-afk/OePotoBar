@@ -62,6 +62,10 @@ fn hold(snapshot: &mut ActionSnapshot, action: Action, before: bool, after: bool
     }
     let (was, is) = (physical || before, physical || after);
     snapshot.phases[action as usize].held = is;
+    // A neutral sample would end the held mining or placement.
+    if after && let Some(ordered) = &mut snapshot.ordered {
+        ordered.set_neutral(false);
+    }
     if was != is {
         push(snapshot, action, is);
         let phase = &mut snapshot.phases[action as usize];
@@ -152,6 +156,25 @@ mod tests {
         assert_eq!(step(true), (vec![], true));
         assert_eq!(step(false), (vec![(Action::Attack, false)], false));
         assert_eq!(step(false), (vec![], false));
+    }
+
+    #[test]
+    fn a_hold_is_not_a_neutral_sample() {
+        let mut overlay = HoldOverlay::default();
+        let mut neutral = |held| {
+            let mut input = frame(false, &[]);
+            let ordered = input.snapshot_mut().unwrap().ordered.as_mut().unwrap();
+            ordered.set_neutral(true);
+            overlay.apply(&mut input, [held, false], None);
+            input
+                .snapshot()
+                .unwrap()
+                .ordered
+                .as_ref()
+                .unwrap()
+                .neutral()
+        };
+        assert_eq!([true, true, false].map(&mut neutral), [false, false, true]);
     }
 
     #[test]

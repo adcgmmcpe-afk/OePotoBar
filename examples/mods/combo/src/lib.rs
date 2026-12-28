@@ -183,11 +183,14 @@ impl State {
                 sprint: false,
             }))
         })
+        // Games up to 0.4.5 forget a synthesized hold after one frame, so mining is also asked for.
+        .and_then(|()| gameplay::set_block_mining(held.attack))
         .and_then(|()| gameplay::rotate(0.0, turn));
         if let Err(error) = sent {
             self.combo = None;
             let _ = automation::set_held_input(None);
             let _ = gameplay::set_movement_input(None);
+            let _ = gameplay::set_block_mining(false);
             self.message = MESSAGE_SECONDS;
             let _ = hud::set_label(&format!("Combo : permission manquante ({error})"));
         }
