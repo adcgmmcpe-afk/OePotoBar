@@ -111,7 +111,14 @@ fn face_for_text<'a>(
 /// Mod faces keep all their text. Of the others, only the shipped substitute for native
 /// `MinecraftTen` lacks a line feed; a pack's own face of that name replaces the substitute.
 fn draws_text(font: &RuntimeFontCatalog, name: &str, text: &str) -> bool {
-    if [ui::mod_panel::FONT_NAME, ui::mod_panel::SANS_FONT_NAME].contains(&name) {
+    if [
+        ui::mod_panel::FONT_NAME,
+        ui::mod_panel::SANS_FONT_NAME,
+        ui::mod_panel::NOTO_FONT_NAME,
+        ui::mod_panel::NOTO_BOLD_FONT_NAME,
+    ]
+    .contains(&name)
+    {
         return true;
     }
     let named = font.named_fonts().contains_key(name);

@@ -239,6 +239,8 @@ pub enum MenuAction {
     DeathExitWorld,
     ConfirmDeathQuit,
     PauseSettings,
+    /// Returns to the game with the client's own modules menu open.
+    PauseModules,
     /// Load a saved server into the add/edit draft.
     EditSaved(usize),
     /// Pick a settings section by its selector index.

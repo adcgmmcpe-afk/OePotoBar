@@ -195,7 +195,6 @@ fn home_owns_oreui_actions_and_directional_focus() {
         );
         assert!(presentation.projections.menu_focus.contains(&action));
     }
-    assert!(presentation.preview.menu_preview.control.is_some());
 }
 
 #[test]
@@ -615,48 +614,10 @@ fn add_server_dismissal_is_a_corner_control_above_the_fields() {
 }
 
 #[test]
-fn play_tabs_draw_the_installed_native_icons() {
-    use oreui::images::{PLAY_TAB_ICONS, checkout_compiled_dir, load_optional_oreui_images};
-    let Some(images) = load_optional_oreui_images(&checkout_compiled_dir()) else {
-        eprintln!(
-            "skipping play_tabs_draw_the_installed_native_icons: compiled OreUI artwork carrier unavailable"
-        );
-        return;
-    };
-    let mut presentation = UiPresentationRuntime::new(fixture_font()).unwrap();
-    presentation.enable_oreui_originals(images).unwrap();
-    let mut view = MenuView::new(true, "Fixture".into());
-    view.screen = MenuScreen::Play;
-    let metrics = TextMetrics::for_viewport([1280, 720], ui::DpiScale::new(1.0).unwrap(), Some(2));
-    let (mut nodes, mut next) = (Vec::new(), 1);
-    presentation
-        .append_oreui_screen(
-            &view,
-            &mut nodes,
-            &mut next,
-            metrics,
-            [1280.0, 720.0],
-            None,
-            &|_| None,
-        )
-        .unwrap();
-    let originals = presentation.screens.oreui.originals.as_ref().unwrap();
-    for key in PLAY_TAB_ICONS {
-        let sprite = originals.sprite(key).unwrap();
-        assert!(
-            nodes.iter().any(
-                |node| matches!(node.visual(), ui::UiVisual::Sprite { texture_page, uv, .. }
-            if *texture_page == originals.page() + sprite.page && *uv == sprite.bounds)
-            ),
-            "missing Play tab icon {key}"
-        );
-    }
-}
-
-#[test]
-fn pause_loads_small_server_logos_without_an_oversized_artwork_copy() {
+fn pause_keeps_the_client_logo_over_a_server_title() {
     use ui_engine::textures::TITLE_KEY;
     let mut presentation = crate::test_support::mini_engine_presentation();
+    presentation.finish_menu_artwork();
     let mut bytes = Vec::new();
     image::RgbaImage::from_pixel(8, 4, image::Rgba([73, 91, 37, 255]))
         .write_to(
@@ -677,13 +638,13 @@ fn pause_loads_small_server_logos_without_an_oversized_artwork_copy() {
     presentation
         .append_oreui_screen(&view, &mut nodes, &mut 1, metrics, size, None, &|_| None)
         .unwrap();
+    let shipped = presentation.home_title_icon().unwrap();
+    assert!(nodes.iter().any(
+        |node| matches!(node.visual(), ui::UiVisual::Sprite { texture_page, uv, .. }
+            if *texture_page == shipped.page && *uv == shipped.uv)
+    ));
     let engine = presentation.engine.as_deref().unwrap();
-    let atlas = engine.textures.lock();
-    let resident = atlas
-        .placement(TITLE_KEY)
-        .expect("a Pause logo is requested even without JSON title controls");
-    let page = engine.textures.server_page + resident.page;
-    assert!(nodes.iter().any(|node| matches!(node.visual(), ui::UiVisual::Sprite { texture_page, .. } if *texture_page == page)));
+    assert!(engine.textures.lock().placement(TITLE_KEY).is_none());
 }
 
 #[test]
@@ -834,7 +795,7 @@ fn pause_quit_uses_installed_translation_through_the_screen_route() {
     );
     assert!(nodes.iter().any(
         |node| matches!(node.visual(), ui::UiVisual::Text { layout, .. }
-        if layout.glyphs().iter().map(|glyph| glyph.codepoint).collect::<String>() == "Quitter")
+        if layout.glyphs().iter().map(|glyph| glyph.codepoint).collect::<String>() == "Quitter la partie")
     ));
 }
 

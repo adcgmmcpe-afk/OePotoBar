@@ -570,7 +570,8 @@ SOFTWARE.
 - License: SIL Open Font License 1.1; full text in `assets/licenses/Inter-OFL-1.1.txt`.
 - Font SHA-256: `4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf`
 
-Authored native panels may select Inter with `font_type: "mod_panel_sans"`.
+Authored native panels may select Inter with `font_type: "mod_panel_sans"`, and Noto Sans
+below with `"mod_panel_noto"` or, thickened when rasterized, `"mod_panel_noto_bold"`.
 
 ## Noto Sans
 

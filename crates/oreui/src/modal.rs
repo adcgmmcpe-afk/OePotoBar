@@ -10,8 +10,8 @@ use super::icons::{self, Icon};
 use super::motion::{Kind, Surface, opacity};
 use super::paint::{Bounds, Canvas};
 use super::theme::{
-    BEVEL_DARK, BEVEL_LIGHT, BODY, BORDER, CAPTION, EDGE, MENU_ITEM, NEUTRAL, NEUTRAL80,
-    NEUTRAL100, OUTLINE, OVERLAY_MODAL, Rgba, TEXT,
+    BODY, BORDER, CAPTION, CONTROL_RADIUS, EDGE, NEUTRAL, NEUTRAL80, OUTLINE, OVERLAY_MODAL,
+    PANEL_RADIUS, Rgba, TEXT,
 };
 use super::widgets::{MenuItem, Variant, button, menu_item};
 use launcher::local_worlds::{Screen, WorldsView};
@@ -214,7 +214,7 @@ fn draw_fitted(
         canvas.capture_focus = capture;
     }
     let entrance = canvas.begin_entrance(Surface::Dialog(dialog_id(modal.title)));
-    canvas.fill(panel, BORDER)?;
+    canvas.shape(panel, PANEL_RADIUS, NEUTRAL80.fill, BORDER)?;
     let x = [left + edge, left + width - edge];
     let header_focus = if native_picker {
         Some(canvas.begin_focus_region(
@@ -239,8 +239,7 @@ fn draw_fitted(
     let content_bottom = header_bottom + content;
     if tray > 0.0 {
         let b = [x[0], content_bottom, x[1], content_bottom + tray];
-        canvas.fill(b, NEUTRAL.fill)?;
-        canvas.bevel(b, BEVEL_LIGHT, BEVEL_DARK)?;
+        canvas.fill([b[0], b[1], b[2], b[1] + edge], BORDER)?;
         let mut y = b[1] + pad;
         for (label, variant, action) in &modal.buttons {
             let button_bounds = [b[0] + pad, y, b[2] - pad, y + canvas.r(BUTTON)];
@@ -290,17 +289,14 @@ fn draw_fitted(
     let scroll = canvas.begin_scroll(SCROLL, viewport)?;
     let mut y = header_bottom - scroll.offset;
     if list > 0.0 {
-        canvas.fill([x[0], y, x[1], y + list], NEUTRAL100)?;
         let mut row = y + edge;
         for entry in &modal.items {
             menu_item(canvas, view, [x[0], row, x[1], row + item], entry)?;
             row += item;
         }
-        canvas.fill([x[0], row, x[1], row + edge], MENU_ITEM.border)?;
         y += list;
     }
     if text > 0.0 {
-        canvas.fill([x[0], y, x[1], y + text], NEUTRAL80.fill)?;
         canvas.text(
             &modal.body,
             [x[0] + pad, y + pad],
@@ -317,12 +313,6 @@ fn draw_fitted(
     if let Some(parent) = list_focus {
         canvas.end_focus_region(parent);
     }
-    if overlap > 0.0 {
-        canvas.fill(
-            [x[0], content_bottom - overlap, x[1], content_bottom],
-            BORDER,
-        )?;
-    }
     if let Some(parent) = picker_focus {
         canvas.end_focus_region(parent);
     }
@@ -330,7 +320,7 @@ fn draw_fitted(
     Ok(focused)
 }
 
-/// The neutral header across `[left, top, right]` with its shadow strip; returns its bottom.
+/// The header across `[left, top, right]` over a hairline; returns its bottom.
 fn title_bar(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
@@ -339,12 +329,7 @@ fn title_bar(
     show_close: bool,
 ) -> Result<f32, PaintError> {
     let bar = [left, top, right, top + canvas.r(HEADER)];
-    canvas.fill(bar, NEUTRAL.fill)?;
-    canvas.specular(bar, NEUTRAL.specular[0], NEUTRAL.specular[1])?;
-    canvas.fill(
-        [left, bar[3], right, bar[3] + canvas.r(EDGE)],
-        NEUTRAL.shadow,
-    )?;
+    canvas.fill([left, bar[3], right, bar[3] + canvas.r(EDGE)], BORDER)?;
     let cell = canvas.r(4.0);
     let inset = canvas.r(0.4);
     canvas.text_centred(
@@ -376,9 +361,14 @@ pub(super) fn close_button(
     let state = canvas.interaction(view, Some(action));
     let motion = canvas.feedback(state, true, false, Kind::Surface);
     let role = canvas.role(NEUTRAL);
-    canvas.fill(b, motion.color([0; 4], role.hovered, role.pressed))?;
+    canvas.shape(
+        b,
+        CONTROL_RADIUS,
+        motion.color([0; 4], role.hovered, role.pressed),
+        [0; 4],
+    )?;
     if motion.focus > 0.0 {
-        canvas.frame(b, EDGE, opacity(OUTLINE, motion.focus))?;
+        canvas.ring(b, opacity(OUTLINE, motion.focus))?;
     }
     let [w, h] = Icon::Cross.texels();
     let texel = canvas.r(EDGE);

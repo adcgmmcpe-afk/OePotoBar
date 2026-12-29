@@ -414,7 +414,7 @@ fn settings_picker_close_focus_preserves_the_scrolled_choice_list() {
     let option = &SETTINGS_OPTIONS[index];
     view.settings.dropdown = Some(index as u16);
     view.focused_action = Some(MenuAction::SettingsOption(index as u16, option.max));
-    let size = [640.0, 120.0];
+    let size = [640.0, 90.0];
     present(&mut presentation, &view, size);
     let scrolled = |presentation: &UiPresentationRuntime| {
         let mut offsets = presentation.menu.menu_scrolls.offsets().clone();

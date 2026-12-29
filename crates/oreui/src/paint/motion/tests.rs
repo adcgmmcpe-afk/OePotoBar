@@ -49,6 +49,12 @@ fn entrances_move_clipped_content_once_and_keep_hit_geometry_and_backdrops_stabl
         }
     ));
     assert_eq!(nodes[0].bounds().min().y(), 0.0);
+    let (moved, color) = crate::test_support::solids(&nodes)
+        .into_iter()
+        .find(|(_, color)| color[..3] == theme::ACTIVE.fill[..3])
+        .unwrap();
+    assert!((moved[1] - (button[1] + rem * 0.6)).abs() < 0.001);
+    assert!(color[3] < 255);
     let mut tree = ui::UiTree::new(nodes).unwrap();
     tree.layout(
         rect(0.0, 0.0, 1280.0, 720.0).unwrap(),
@@ -56,10 +62,7 @@ fn entrances_move_clipped_content_once_and_keep_hit_geometry_and_backdrops_stabl
         ui::SafeArea::ZERO,
     )
     .unwrap();
-    let draw = tree.build_draw_list().unwrap();
-    assert!((draw.vertices[4].position[1] - (button[1] + rem * 0.6)).abs() < 0.001);
-    assert!(draw.vertices[4].color[3] < 255);
-    assert_eq!(theme::PRIMARY_ROLE.border[3], 255);
+    tree.build_draw_list().unwrap();
 }
 
 #[test]
@@ -76,7 +79,6 @@ fn disabled_motion_keeps_the_complete_face_and_hit_area_immediate() {
     let mut view = launcher::menu::MenuView::new(true, "Player".into());
     view.pressed = Some(MenuAction::PauseResume);
     let button = [100.0, 100.0, 400.0, 164.0];
-    let expected_top = button[1] + canvas.r(0.4);
     widgets::button(
         &mut canvas,
         &view,
@@ -89,7 +91,7 @@ fn disabled_motion_keeps_the_complete_face_and_hit_area_immediate() {
     let before = canvas.nodes.clone();
     canvas.end_entrance(scope, [1280.0, 720.0]).unwrap();
     assert_eq!(*canvas.nodes, before);
-    assert_eq!(canvas.nodes[0].bounds().min().y(), expected_top);
+    assert_eq!(canvas.nodes[0].bounds().min().y(), button[1]);
     assert_eq!(
         canvas.hits[0].1,
         rect(button[0], button[1], button[2], button[3]).unwrap()

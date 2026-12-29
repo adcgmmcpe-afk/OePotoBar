@@ -3,7 +3,7 @@ use super::super::{
     icons::{self, Icon},
     motion::{Kind, Surface, mix, opacity},
     paint::{Bounds, Canvas},
-    theme::{self, BODY, CAPTION, EDGE, HEADER5, TEXT, TEXT_DIMMER},
+    theme::{self, BODY, CAPTION, HEADER5, TEXT, TEXT_DIMMER},
     widgets::{self, Variant},
 };
 use super::{PreviewArea, command, enabled};
@@ -106,8 +106,12 @@ pub(super) fn collection(
         let pad = canvas.r(1.2);
         let height = canvas.measure_height(message, (width - pad * 2.0).max(1.0), CAPTION)?;
         let note = [left, y, right, y + height + pad * 2.0];
-        canvas.fill(note, theme::NEUTRAL80.fill)?;
-        canvas.frame(note, EDGE, theme::BORDER)?;
+        canvas.shape(
+            note,
+            crate::theme::CONTROL_RADIUS,
+            theme::NEUTRAL80.fill,
+            theme::BORDER,
+        )?;
         canvas.text(
             message,
             [left + pad, y + pad],
@@ -127,17 +131,14 @@ pub(super) fn collection(
         let no_cape = [left, y, right, y + canvas.r(5.8)];
         let selected = view.dressing_room.selected_cape.is_none();
         let action = command(Action::SelectCape(None));
-        canvas.fill(
+        canvas.shape(
             no_cape,
+            crate::theme::CONTROL_RADIUS,
             if selected {
                 theme::PRIMARY_ROLE.shadow
             } else {
                 theme::NEUTRAL80.fill
             },
-        )?;
-        canvas.frame(
-            no_cape,
-            EDGE,
             if selected {
                 theme::PRIMARY_ROLE.fill
             } else {
@@ -168,7 +169,7 @@ pub(super) fn collection(
             canvas.hit(action, no_cape)?;
         }
         if canvas.interaction(view, Some(action)).focused {
-            canvas.frame(no_cape, EDGE, theme::OUTLINE)?;
+            canvas.ring(no_cape, theme::OUTLINE)?;
         }
         y += canvas.r(8.0);
     }
@@ -327,8 +328,7 @@ fn empty(
     cape: bool,
     imported: bool,
 ) -> Result<(), PaintError> {
-    canvas.fill(b, theme::NEUTRAL80.fill)?;
-    canvas.bevel(b, theme::BEVEL_DARK, theme::BEVEL_LIGHT)?;
+    canvas.shape(b, theme::PANEL_RADIUS, theme::NEUTRAL80.fill, theme::BORDER)?;
     let pad = canvas.r(1.6);
     canvas.text_line(
         if imported {
@@ -385,17 +385,16 @@ fn card(
     let motion = canvas.feedback(state, enabled(view), selected, Kind::Surface);
     let role = canvas.role(theme::NEUTRAL);
     let fill = motion.color(role.fill, role.hovered, canvas.role(theme::NEUTRAL80).fill);
-    canvas.fill(b, fill)?;
-    canvas.frame(
+    canvas.shape(
         b,
-        EDGE,
+        crate::theme::CONTROL_RADIUS,
+        fill,
         mix(
             canvas.appearance.surface(theme::BORDER),
             theme::PRIMARY_ROLE.fill,
             motion.selected,
         ),
     )?;
-    canvas.specular(b, theme::BEVEL_LIGHT, theme::BEVEL_DARK)?;
     let pad = canvas.r(1.2);
     let image_bottom = b[3] - canvas.r(6.8);
     let image = [b[0] + pad, b[1] + pad, b[2] - pad, image_bottom];
@@ -442,7 +441,7 @@ fn card(
         )?;
     }
     if motion.focus > 0.0 {
-        canvas.frame(b, EDGE, opacity(theme::OUTLINE, motion.focus))?;
+        canvas.ring(b, opacity(theme::OUTLINE, motion.focus))?;
     }
     if enabled(view) {
         canvas.hit(action, b)?;

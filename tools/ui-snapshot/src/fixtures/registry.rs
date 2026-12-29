@@ -22,6 +22,36 @@ const fn asset_free(name: &'static str, size: [u32; 2], fixture: fn() -> Fixture
 
 pub(super) const STATES: &[State] = &[
     State {
+        name: "play-servers",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: || out_of_game::blank_screen(launcher::menu::MenuScreen::Servers),
+    },
+    State {
+        name: "dressing-room",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: || out_of_game::blank_screen(launcher::menu::MenuScreen::DressingRoom),
+    },
+    State {
+        name: "inbox",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: || out_of_game::blank_screen(launcher::menu::MenuScreen::Inbox),
+    },
+    State {
+        name: "friends",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: || out_of_game::blank_screen(launcher::menu::MenuScreen::Friends),
+    },
+    State {
+        name: "add-server",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: || out_of_game::blank_screen(launcher::menu::MenuScreen::AddServer),
+    },
+    State {
         name: "profile-loaded",
         size: SIZE,
         gui_scale: GUI_SCALE,
@@ -619,6 +649,24 @@ pub(super) const STATES: &[State] = &[
         size: SMALL_SIZE,
         gui_scale: 1,
         fixture: minecraft_import::preview,
+    },
+    State {
+        name: "home",
+        size: [1920, 1080],
+        gui_scale: 3,
+        fixture: replays::designed_home,
+    },
+    State {
+        name: "pause",
+        size: [1920, 1080],
+        gui_scale: 3,
+        fixture: replays::designed_pause,
+    },
+    State {
+        name: "loading-join",
+        size: [1920, 1080],
+        gui_scale: 3,
+        fixture: replays::designed_join,
     },
     State {
         name: "home-replays",

@@ -9,8 +9,8 @@ use ui_engine::engine::screen::{PaintError, PaintFrame};
 
 /// Shared copy for the client-owned resource-pack transition and its snapshots.
 pub const RESOURCE_PACK_WORDS: [&str; 2] = [
-    "Applying resource packs…",
-    "Preparing textures, models and UI…",
+    "Chargement des ressources…",
+    "Préparation des textures, modèles et menus…",
 ];
 /// Opaque backdrop used while a complete resource-pack snapshot is published.
 pub const RESOURCE_PACK_BACKGROUND: [u8; 4] = [8, 10, 14, 255];
@@ -64,7 +64,6 @@ impl OreUiScreen {
                 detail: words[1],
                 fraction: None,
                 cancel: None,
-                indicator: stage != LoadingStage::ChangingDimension,
                 stage,
                 destination: (stage == LoadingStage::ChangingDimension).then_some(dimension),
             },

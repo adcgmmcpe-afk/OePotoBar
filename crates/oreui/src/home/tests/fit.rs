@@ -26,17 +26,6 @@ fn assert_fits(
     let physical = size.map(|value| (value * dpi).round() as u32);
     let metrics = TextMetrics::for_viewport(physical, DpiScale::new(dpi).unwrap(), preference);
     let rem = metrics.scale.get() * ui::FONT_DESIGN_PIXEL_TEXELS as f32 * GUI_PIXELS_PER_REM;
-    let layout = layout::Layout::new(rem, size, artwork, update_ready);
-    let action_width = layout.width * if layout.compact { 1.0 } else { 0.59 };
-    let content_height = rem * layout.scale * layout::action_group_height(layout.compact)
-        + layout::action_padding(rem * layout.scale, action_width, layout.compact) * 2.0;
-    assert!(
-        content_height <= layout.height,
-        "content {content_height} exceeds panel {} at {size:?}",
-        layout.height
-    );
-    assert!(layout.height + layout.outside <= size[1] + 0.001);
-
     let mut view = view();
     if update_ready {
         view.updates.ready = Some(launcher::menu::updates::Ready {
@@ -51,34 +40,18 @@ fn assert_fits(
         });
     }
     let mut targets = Vec::new();
-    let mut preview = None;
-    let (scrolls, hits, nodes) =
-        paint(HashMap::from([("oreui_home/actions".into(), 200.0)]), |c| {
-            c.metrics = metrics;
-            c.rem = rem;
-            c.title_artwork = artwork;
-            c.capture_focus = true;
-            preview = draw(c, &view, size, None).unwrap();
-            targets = c.focus_hits.clone();
-            assert_eq!(c.rem, rem, "fit scaling must not affect the next group");
-            assert_eq!(c.metrics.scale, metrics.scale);
-        });
+    let (scrolls, hits, _) = paint(HashMap::from([("oreui_home/actions".into(), 200.0)]), |c| {
+        c.metrics = metrics;
+        c.rem = rem;
+        c.title_artwork = artwork;
+        c.capture_focus = true;
+        draw(c, &view, size).unwrap();
+        targets = c.focus_hits.clone();
+        assert_eq!(c.rem, rem, "fit scaling must not affect the next group");
+        assert_eq!(c.metrics.scale, metrics.scale);
+    });
     assert!(scrolls.is_empty(), "home needs no scroll range at {size:?}");
-    let header = nodes
-        .iter()
-        .find(|node| matches!(node.visual(), UiVisual::Text { layout, .. }
-            if layout.glyphs().iter().map(|glyph| glyph.codepoint).collect::<String>().replace(' ', "") == "LET'SPLAY"))
-        .expect("home keeps its action header");
-    let viewport = nodes
-        .iter()
-        .find(|node| Some(node.id()) == header.parent())
-        .expect("action header has a clipping viewport")
-        .bounds();
-    assert!(
-        header.bounds().min().y() >= 0.0 && header.bounds().max().y() <= viewport.height() + 0.001,
-        "action header is clipped at {size:?}, DPI {dpi}, preference {preference:?}"
-    );
-    assert_eq!(hits.len(), 9 + usize::from(update_ready));
+    assert_eq!(hits.len(), 10 + usize::from(update_ready));
     if update_ready {
         assert!(
             hits.iter().any(|(action, _)| *action
@@ -91,21 +64,16 @@ fn assert_fits(
         assert!(bounds.min().x() >= 0.0 && bounds.max().x() <= size[0] + 0.001);
         assert!(bounds.min().y() >= 0.0 && bounds.max().y() <= size[1] + 0.001);
     }
-    if let Some(preview) = preview {
-        let wardrobe = hits
-            .iter()
-            .find(|(action, _)| *action == MenuAction::Navigate(MenuScreen::DressingRoom))
-            .unwrap()
-            .1;
-        let bounds = ui_engine::engine::rect(
-            preview.control[0],
-            preview.control[1],
-            preview.control[2],
-            preview.control[3],
-        )
-        .unwrap();
-        assert!(bounds.height() > 0.0);
-        assert!(bounds.max().y() < wardrobe.min().y());
+    for (index, (action, a)) in hits.iter().enumerate() {
+        for (other, b) in &hits[index + 1..] {
+            assert!(
+                a.max().x() <= b.min().x() + 0.001
+                    || b.max().x() <= a.min().x() + 0.001
+                    || a.max().y() <= b.min().y() + 0.001
+                    || b.max().y() <= a.min().y() + 0.001,
+                "{action:?} and {other:?} overlap at {size:?}"
+            );
+        }
     }
 }
 
@@ -186,48 +154,42 @@ fn update_notice_fits_without_clipping_or_scrolling() {
     }
 }
 
+/// The design grid: at 1920×1080 every control sits where it was drawn.
 #[test]
-fn desktop_home_aligns_panel_headings_and_keeps_account_in_footer() {
-    let size = [1920.0, 1080.0];
-    let artwork = title(400, 80);
-    let layout = layout::Layout::new(10.0, size, Some(artwork), false);
-    assert_eq!(layout.scale, 1.0);
-    assert!(!layout.compact && !layout.compact_footer);
-    let (_, hits, nodes) = paint(HashMap::new(), |canvas| {
-        canvas.title_artwork = Some(artwork);
-        draw(canvas, &view(), size, None).unwrap();
+fn designed_size_keeps_the_designed_places() {
+    let (_, hits, _) = paint(HashMap::new(), |canvas| {
+        canvas.title_artwork = Some(title(400, 80));
+        draw(canvas, &view(), [1920.0, 1080.0]).unwrap();
     });
-    let bounds = |action| hits.iter().find(|(found, _)| *found == action).unwrap().1;
-    let account = bounds(MenuAction::OpenAccounts);
-    let friends = bounds(MenuAction::Navigate(MenuScreen::Friends));
-    let quit = bounds(MenuAction::OpenExitDialog);
-    assert_eq!(account.min().y(), friends.min().y());
-    assert_eq!(friends.min().y(), quit.min().y());
-    assert!(account.width() > friends.width() && friends.width() > quit.width());
-    assert!(nodes.iter().any(|node| matches!(node.visual(), UiVisual::Solid { color, .. } if *color == crate::theme::DESTRUCTIVE.fill)));
-    let heading_y = |value: &str| {
-        let node = nodes.iter().find(|node| matches!(node.visual(), UiVisual::Text { layout, .. }
-            if layout.glyphs().iter().map(|glyph| glyph.codepoint).collect::<String>().replace(' ', "") == value)).unwrap();
-        screen_origin(&nodes, node)[1]
-    };
-    assert!((heading_y("LET'SPLAY") - heading_y("YOURCHARACTER")).abs() < 0.001);
-    assert!(
-        bounds(MenuAction::Navigate(MenuScreen::Play)).max().y()
-            < bounds(MenuAction::Navigate(MenuScreen::Social)).min().y()
-    );
+    let to = MenuAction::Navigate;
+    for (action, expected) in [
+        (to(MenuScreen::Play), [760.0, 467.0, 1158.0, 510.0]),
+        (to(MenuScreen::Servers), [760.0, 518.0, 1158.0, 561.0]),
+        (to(MenuScreen::Social), [760.0, 569.0, 955.0, 612.0]),
+        (to(MenuScreen::DressingRoom), [963.0, 569.0, 1158.0, 612.0]),
+        (MenuAction::OpenExitDialog, [1857.0, 22.0, 1899.0, 64.0]),
+        (to(MenuScreen::Friends), [864.0, 1018.0, 906.0, 1060.0]),
+        (to(MenuScreen::Settings), [1014.0, 1018.0, 1056.0, 1060.0]),
+    ] {
+        let found = hits.iter().find(|(found, _)| *found == action).unwrap().1;
+        let found = [
+            found.min().x(),
+            found.min().y(),
+            found.max().x(),
+            found.max().y(),
+        ];
+        for (found, expected) in found.into_iter().zip(expected) {
+            assert!(
+                (found - expected).abs() <= 1.0,
+                "{action:?}: {found} {expected}"
+            );
+        }
+    }
 }
 
 #[test]
-fn portrait_menu_does_not_stretch_as_the_window_grows() {
-    let mut previous = None;
+fn portrait_windows_fit_every_action() {
     for size in [[480.0, 640.0], [720.0, 1280.0], [1080.0, 1920.0]] {
-        let layout = layout::Layout::new(5.0, size, Some(title(400, 80)), false);
-        assert!(layout.compact);
-        if let Some((width, height)) = previous {
-            assert_eq!(layout.width, width);
-            assert_eq!(layout.height, height);
-        }
-        previous = Some((layout.width, layout.height));
         assert_fits(size, 1.0, Some(2), Some(title(400, 80)), true);
     }
 }

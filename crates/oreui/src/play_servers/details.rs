@@ -229,9 +229,8 @@ fn end_card(canvas: &mut Canvas<'_>, card: Card, bottom: f32) -> Result<(), Pain
     let bounds = [left, top, right, bottom];
     if let Some(first) = card.highlight {
         extend_fill(canvas, first, bounds)?;
-        canvas.frame(
+        canvas.ring(
             bounds,
-            super::super::theme::EDGE,
             super::super::motion::opacity(super::super::theme::OUTLINE, card.focus),
         )?;
     }
@@ -396,10 +395,10 @@ pub(super) fn saved_details(
     let pad = canvas.r(2.4);
     let right = b[2] - canvas.r(1.6);
     let bottom = b[1] + canvas.r(23.6);
-    canvas.fill([b[0], b[1], right, bottom], NEUTRAL80.fill)?;
-    canvas.frame(
+    canvas.shape(
         [b[0], b[1], right, bottom],
-        super::super::theme::EDGE,
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL80.fill,
         super::super::theme::BORDER,
     )?;
     let strip = [b[0], b[1], right, b[1] + canvas.r(6.0)];
@@ -495,7 +494,6 @@ mod tests {
             },
             sprites,
             masks: HashMap::new(),
-            loading_frames: Default::default(),
             animations: Default::default(),
         };
         let font = fixture_font();

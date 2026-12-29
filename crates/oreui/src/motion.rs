@@ -64,10 +64,6 @@ impl Feedback {
     pub(super) fn color(self, idle: Rgba, hovered: Rgba, pressed: Rgba) -> Rgba {
         mix(mix(idle, hovered, self.hover), pressed, self.press)
     }
-
-    pub(super) fn depression(self) -> f32 {
-        self.selected + (1.0 - self.selected) * self.press
-    }
 }
 
 pub(super) fn mix(from: Rgba, to: Rgba, progress: f32) -> Rgba {

@@ -7,7 +7,9 @@
 //! from the one the pack runs with.
 
 use super::super::paint::{Bounds, Canvas};
-use super::super::theme::{self, BODY, CAPTION, EDGE, NEUTRAL, SECTION_HEADER, TEXT, TEXT_DIMMER};
+use super::super::theme::{
+    self, BODY, CAPTION, NEUTRAL, NEUTRAL80, SECTION_HEADER, TEXT, TEXT_DIMMER,
+};
 use super::super::widgets;
 use super::{Content, button, controls};
 use launcher::menu::{MenuAction, MenuView};
@@ -173,7 +175,7 @@ fn cell(
                 label_color,
             )?;
             if engaged(view, &[next]) {
-                canvas.frame(face, EDGE, theme::OUTLINE)?;
+                canvas.ring(face, theme::OUTLINE)?;
             }
             controls::toggle_control(
                 canvas,
@@ -258,8 +260,7 @@ fn centred(face: Bounds, cell: Bounds) -> Bounds {
 
 /// A cell's raised background, as settings rows draw it.
 fn panel(canvas: &mut Canvas<'_>, b: Bounds) -> Result<(), PaintError> {
-    canvas.fill(b, NEUTRAL.fill)?;
-    canvas.bevel(b, theme::BEVEL_LIGHT, theme::BEVEL_DARK)
+    canvas.shape(b, theme::CONTROL_RADIUS, NEUTRAL80.fill, theme::BORDER)
 }
 
 /// The label on a cell's first line, with an optional value at its right.
@@ -391,8 +392,8 @@ pub(super) fn footer(
     ];
     let gap = canvas.r(GAP);
     let slots = buttons.len() + usize::from(options.nested);
-    let button_width =
-        ((width - gap * (slots - 1) as f32) / slots as f32).min(canvas.r(button::ACTION_MIN_WIDTH));
+    let button_width = ((width - gap * (slots - 1) as f32) / slots as f32)
+        .min(canvas.r(button::ACTION_MIN_WIDTH * 1.25));
     if options.nested {
         button::action(
             canvas,

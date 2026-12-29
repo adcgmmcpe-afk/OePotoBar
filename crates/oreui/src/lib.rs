@@ -21,6 +21,7 @@ mod dressing_room;
 mod exit;
 mod focus;
 pub mod fonts;
+mod french;
 mod friends;
 mod grid;
 mod home;
@@ -36,6 +37,8 @@ mod modal;
 mod motion;
 mod paint;
 mod pause;
+mod plain_text;
+mod plate;
 mod play;
 mod play_realms;
 mod play_servers;
@@ -59,6 +62,7 @@ pub mod test_support;
 pub mod touch_layout_preview;
 mod transitions;
 mod updates;
+mod vector_icons;
 mod widgets;
 mod world_settings;
 
@@ -109,6 +113,8 @@ pub struct OreUiScreen {
     pub look: Look,
     pub dark_mode: bool,
     extra_large_ui: bool,
+    /// Whether the player's language is French, set with the accessibility settings.
+    french: bool,
     pub transitions: Transitions,
     /// Search scrolling and shader-option help retained between settings frames.
     settings_state: settings::State,

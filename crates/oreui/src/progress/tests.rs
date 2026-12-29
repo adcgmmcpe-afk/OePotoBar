@@ -22,15 +22,9 @@ fn unknown_progress_animates_the_loader_without_claiming_a_percentage() {
         });
         let frame = nodes
             .iter()
-            .filter_map(|node| {
-                if let ui::UiVisual::RotatedSprite { color, .. } = node.visual() {
-                    Some(*color)
-                } else {
-                    None
-                }
-            })
+            .flat_map(crate::test_support::fills)
             .collect::<Vec<_>>();
-        assert_eq!(frame.len(), 3);
+        assert_eq!(frame.len(), 8, "one colour per dot");
         assert_eq!(fill(seconds, None), None);
         if let Some(previous) = previous {
             assert_ne!(frame, previous);
@@ -44,12 +38,32 @@ fn download_progress_is_determinate_and_clamps_invalid_input() {
     let half = fill(0.0, Some(0.5)).unwrap();
     assert_eq!(Some(half), fill(10.0, Some(0.5)));
     assert!((half[2] - 110.0).abs() < 1e-5);
-    assert_eq!(fill(0.0, Some(2.0)).unwrap()[2], 208.0);
+    assert_eq!(fill(0.0, Some(2.0)), fill(0.0, Some(1.0)));
     assert_eq!(fill(0.5, Some(f32::NAN)), None);
 }
 
 #[test]
-fn loading_logo_and_status_form_one_compact_centered_group() {
+fn thin_bar_slides_until_progress_is_known() {
+    let filled = |seconds, fraction| {
+        let (_, _, nodes) = paint(Default::default(), |canvas| {
+            canvas.seconds = seconds;
+            bar(canvas, [100.0, 20.0, 500.0, 26.0], fraction, 1.0).unwrap();
+        });
+        let bounds = nodes.last().unwrap().bounds();
+        [bounds.min().x(), bounds.max().x()]
+    };
+    assert_eq!(filled(3.0, Some(0.5)), [100.0, 300.0]);
+    assert_eq!(filled(3.0, Some(4.0)), [100.0, 500.0]);
+    let [first, second] = [filled(0.1, None), filled(0.6, None)];
+    assert_ne!(first, second);
+    for seconds in 0..60 {
+        let [left, right] = filled(f64::from(seconds) * 0.1, None);
+        assert!(left >= 100.0 && right <= 500.0);
+    }
+}
+
+#[test]
+fn loading_logo_sits_centred_above_the_bar() {
     use {ui::IconRef, ui_engine::textures::TITLE_KEY};
     static ART: std::sync::OnceLock<std::collections::HashMap<String, IconRef>> =
         std::sync::OnceLock::new();
@@ -66,9 +80,7 @@ fn loading_logo_and_status_form_one_compact_centered_group() {
     });
     let mut view = MenuView::new(true, "Fixture".into());
     view.connecting = true;
-    let mut rem = 0.0;
     let (_, _, nodes) = paint(Default::default(), |canvas| {
-        rem = canvas.rem;
         canvas.title_artwork = art.get(TITLE_KEY).copied();
         join(canvas, &view, [1280.0, 720.0], &|_| None).unwrap();
     });
@@ -85,19 +97,13 @@ fn loading_logo_and_status_form_one_compact_centered_group() {
         })
         .unwrap()
         .bounds();
-    let panel = solids(&nodes)
-        .into_iter()
-        .find(|(bounds, color)| {
-            *color == theme::NEUTRAL80.fill && bounds[2] - bounds[0] > rem * 20.0
-        })
-        .unwrap()
-        .0;
-    let gap = panel[1] - logo.max().y();
-    assert!(
-        gap >= 0.0 && gap <= rem * 2.4 + 0.01,
-        "logo-to-status gap: {gap}"
-    );
-    assert!(((logo.min().y() + panel[3]) * 0.5 - 360.0).abs() <= rem);
+    let texts = nodes
+        .iter()
+        .filter(|node| matches!(node.visual(), ui::UiVisual::Text { .. }))
+        .count();
+    assert!(texts >= 1, "the status sits under the bar");
+    assert!((logo.min().x() + logo.max().x() - 1280.0).abs() < 0.01);
+    assert!(logo.max().y() < 360.0 + BAR_TOP * 0.8);
 }
 
 /// Short join status fits every window tall enough for it, so it never scrolls, including

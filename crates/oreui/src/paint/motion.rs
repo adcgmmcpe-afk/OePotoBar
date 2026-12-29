@@ -133,7 +133,10 @@ fn transform_nodes(
         if (fills_screen || fills_window)
             && matches!(
                 node.visual(),
-                UiVisual::Solid { .. } | UiVisual::Sprite { .. } | UiVisual::Gradient { .. }
+                UiVisual::Solid { .. }
+                    | UiVisual::Sprite { .. }
+                    | UiVisual::Gradient { .. }
+                    | UiVisual::Mesh(_)
             )
         {
             continue;

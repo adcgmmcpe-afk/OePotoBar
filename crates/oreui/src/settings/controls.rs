@@ -1,58 +1,48 @@
-//! Settings controls share vanilla's rail, thumb, bevel and focus geometry.
+//! Settings controls share one round knob, pill rail and focus geometry.
 
 use super::super::motion::{Kind, mix, opacity};
 use super::super::paint::{Bounds, Canvas};
 use super::super::theme::{self, EDGE, Rgba};
 use super::super::widgets::Interaction;
-use crate::images::{SWITCH_OFF_IMAGE, SWITCH_ON_IMAGE};
 use launcher::menu::{MenuAction, MenuView};
 use ui_engine::engine::screen::PaintError;
 
 const RAIL_OFF: Rgba = theme::DISABLED.shadow;
+/// Diameters in rem of the round slider and switch knobs.
+const SLIDER_KNOB: f32 = 2.4;
+const SWITCH_KNOB: f32 = 2.0;
+/// The least distance in rem between two drawn slider stops.
+const MIN_TICK_SPACING: f32 = 1.2;
 
+/// The round knob centred in `b`; focus rings the whole control area.
 fn thumb(
     canvas: &mut Canvas<'_>,
     b: Bounds,
+    diameter: f32,
     state: Interaction,
     enabled: bool,
-    disabled_specular: bool,
 ) -> Result<(), PaintError> {
     let motion = canvas.feedback(state, enabled, false, Kind::Thumb);
-    let role = if enabled {
-        theme::SECONDARY
+    let color = if enabled {
+        motion.color(theme::TEXT_DIMMER, theme::TEXT, theme::TEXT)
     } else {
-        theme::DISABLED
+        theme::DISABLED.text
     };
-    let role = canvas.role(role);
-    canvas.fill(b, role.border)?;
-    let edge = canvas.r(EDGE);
-    let face = [
-        b[0] + edge,
-        b[1] + edge,
-        b[2] - edge,
-        b[3] - edge - canvas.r(0.4),
-    ];
-    canvas.fill([face[0], face[3], face[2], b[3] - edge], role.shadow)?;
-    canvas.fill(face, motion.color(role.fill, role.hovered, role.pressed))?;
-    let specular = if !enabled && disabled_specular {
-        theme::SECONDARY.specular
-    } else {
-        std::array::from_fn(|index| {
-            mix(
-                role.specular[index],
-                role.specular_hovered[index],
-                motion.hover,
-            )
-        })
-    };
-    canvas.specular(face, specular[0], specular[1])?;
+    let half = canvas.r(diameter) * 0.5;
+    let centre = [(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5];
+    canvas.shape(
+        [
+            centre[0] - half,
+            centre[1] - half,
+            centre[0] + half,
+            centre[1] + half,
+        ],
+        diameter * 0.5,
+        color,
+        [0; 4],
+    )?;
     if motion.focus > 0.0 {
-        let outset = canvas.r(0.4);
-        canvas.frame(
-            [b[0] - outset, b[1] - outset, b[2] + outset, b[3] + outset],
-            EDGE,
-            opacity(theme::OUTLINE, motion.focus),
-        )?;
+        canvas.shape(b, 1.6, [0; 4], opacity(theme::OUTLINE, motion.focus))?;
     }
     Ok(())
 }
@@ -100,77 +90,21 @@ pub(crate) fn toggle_at(
         x + canvas.r(6.2),
         y + canvas.r(3.0),
     ];
-    canvas.fill(rail, if enabled { theme::BORDER } else { RAIL_OFF })?;
-    let edge = canvas.r(EDGE);
-    let face = [
-        rail[0] + edge,
-        rail[1] + edge,
-        rail[2] - edge,
-        rail[3] - edge,
-    ];
-    let middle = (face[0] + face[2]) * 0.5;
-    canvas.fill(
-        [face[0], face[1], middle, face[3]],
-        if enabled {
-            theme::PRIMARY_ROLE.fill
-        } else {
-            theme::DISABLED.fill
-        },
+    let on = (knob / super::super::transitions::switch_target(true)).clamp(0.0, 1.0);
+    let color = mix(RAIL_OFF, theme::PRIMARY_ROLE.fill, on);
+    canvas.shape(
+        rail,
+        1.4,
+        if enabled { color } else { opacity(color, 0.45) },
+        [0; 4],
     )?;
-    canvas.fill(
-        [middle, face[1], face[2], face[3]],
-        if enabled {
-            RAIL_OFF
-        } else {
-            theme::DISABLED.fill
-        },
-    )?;
-    if enabled {
-        canvas.specular(face, [255, 255, 255, 51], [255, 255, 255, 26])?;
-    }
-    for symbol_on in [true, false] {
-        let symbol = [
-            x + canvas.r(if symbol_on { 1.6 } else { 4.0 }),
-            y + canvas.r(1.0),
-        ];
-        let glyph = [
-            symbol[0],
-            symbol[1],
-            symbol[0] + canvas.r(if symbol_on { EDGE } else { 1.2 }),
-            symbol[1] + canvas.r(1.2),
-        ];
-        let key = if symbol_on {
-            SWITCH_ON_IMAGE
-        } else {
-            SWITCH_OFF_IMAGE
-        };
-        let symbol_color = if enabled {
-            if symbol_on {
-                theme::TEXT
-            } else {
-                [36, 36, 37, 255]
-            }
-        } else if symbol_on {
-            [102, 102, 102, 255]
-        } else {
-            [109, 109, 109, 255]
-        };
-        let symbol_color = canvas.appearance.ink(symbol_color);
-        if !canvas.masked_sprite(key, glyph, symbol_color)? {
-            if symbol_on {
-                canvas.fill(glyph, symbol_color)?;
-            } else {
-                canvas.frame(glyph, EDGE, symbol_color)?;
-            }
-        }
-    }
     let knob_x = x + canvas.r(knob);
     thumb(
         canvas,
         [knob_x, y, knob_x + canvas.r(3.2), y + canvas.r(3.2)],
+        SWITCH_KNOB,
         state,
         enabled,
-        false,
     )
 }
 
@@ -273,69 +207,40 @@ pub(crate) fn slider_face(
     let travel = end - start;
     let centre = start + fraction * travel;
     let middle = (b[1] + b[3]) * 0.5;
-    let rail = [b[0], middle - canvas.r(0.6), b[2], middle + canvas.r(0.6)];
-    canvas.fill(rail, if enabled { theme::BORDER } else { RAIL_OFF })?;
-    let edge = canvas.r(EDGE);
-    let inner = [
-        rail[0] + edge,
-        rail[1] + edge,
-        rail[2] - edge,
-        rail[3] - edge,
-    ];
-    canvas.fill(
-        inner,
+    let thickness = canvas.r(0.3);
+    let rail = [b[0], middle - thickness, b[2], middle + thickness];
+    canvas.shape(
+        rail,
+        0.3,
         if enabled {
             RAIL_OFF
         } else {
             theme::DISABLED.fill
         },
+        [0; 4],
     )?;
-    canvas.specular(inner, [255, 255, 255, 51], [255, 255, 255, 26])?;
-    let end = (rail[0] + (rail[2] - rail[0]) * fraction).min(inner[2]);
-    if end > inner[0] {
-        canvas.fill(
-            [inner[0], inner[1], end, inner[3]],
+    if centre > rail[0] {
+        canvas.shape(
+            [rail[0], rail[1], centre, rail[3]],
+            0.3,
             if enabled {
                 theme::PRIMARY_ROLE.fill
             } else {
-                theme::DISABLED.fill
+                theme::DISABLED.shadow
             },
+            [0; 4],
         )?;
-        canvas.fill(
-            [inner[0], inner[1], end, inner[1] + edge],
-            [255, 255, 255, 51],
-        )?;
-        canvas.fill(
-            [inner[0], inner[3] - edge, end, inner[3]],
-            [255, 255, 255, 26],
-        )?;
-        canvas.fill(
-            [
-                inner[0],
-                inner[1] + edge,
-                (inner[0] + edge).min(end),
-                inner[3],
-            ],
-            [255, 255, 255, 51],
-        )?;
-        if end == inner[2] {
-            canvas.fill(
-                [end - edge, inner[1], end, inner[3] - edge],
-                [255, 255, 255, 26],
-            )?;
-        }
     }
-    if marks > 2 {
+    // Stops closer together than a tick's own clearance would read as a solid bar.
+    if marks > 2 && travel / (marks - 1) as f32 >= canvas.r(MIN_TICK_SPACING) {
+        let edge = canvas.r(EDGE);
         for index in 1..marks - 1 {
             let x = b[0] + half + travel * index as f32 / (marks - 1) as f32;
-            canvas.fill(
-                [x, rail[1], x + edge, rail[3]],
-                if enabled { theme::BORDER } else { RAIL_OFF },
-            )?;
+            canvas.fill([x, rail[1] - edge, x + edge, rail[3] + edge], RAIL_OFF)?;
         }
     }
     let thumb_bounds = [centre - half, b[1], centre + half, b[3]];
-    thumb(canvas, thumb_bounds, state, enabled, true)?;
+    thumb(canvas, thumb_bounds, SLIDER_KNOB, state, enabled)?;
     Ok(thumb_bounds)
 }
 

@@ -62,9 +62,12 @@ fn category_highlight_fades_after_pointer_leaves() {
         bounds.max().y(),
     ];
     assert!(
-        solids(&fading)
-            .iter()
-            .any(|(row, color)| *row == bounds && *color != idle),
+        solids(&fading).iter().any(|(row, color)| {
+            row[1] >= bounds[1]
+                && row[3] <= bounds[3]
+                && row[2] - row[0] > (bounds[2] - bounds[0]) * 0.9
+                && *color != idle
+        }),
         "the departing highlight must keep rendering while it fades"
     );
 }
@@ -118,7 +121,7 @@ fn art_runtime() -> (UiPresentationRuntime, u16) {
 }
 
 #[test]
-fn inbox_selection_glimmers_once_and_obeys_the_animation_setting() {
+fn inbox_categories_draw_symbols_and_obey_the_animation_setting() {
     let (mut runtime, page) = art_runtime();
     let mut view = MenuView::new(true, "Player".into());
     view.screen = MenuScreen::Inbox;
@@ -133,12 +136,11 @@ fn inbox_selection_glimmers_once_and_obeys_the_animation_setting() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(crops(frame(&mut runtime, &view, 0.0)), [[0, 0, 24, 24]]);
-    assert_eq!(crops(frame(&mut runtime, &view, 0.051)), [[48, 0, 72, 24]]);
-    assert_eq!(crops(frame(&mut runtime, &view, 0.3)), [[192, 0, 216, 24]]);
-    assert_eq!(crops(frame(&mut runtime, &view, 3.0)), [[192, 0, 216, 24]]);
+    // The category symbols are drawn as shapes, so installed artwork never shows.
+    for seconds in [0.0, 0.051, 3.0] {
+        assert!(crops(frame(&mut runtime, &view, seconds)).is_empty());
+    }
     view.feeds.inbox_state.category = 2;
-    assert_eq!(crops(frame(&mut runtime, &view, 4.0)), [[0, 0, 24, 24]]);
     runtime.screens.oreui.transitions.configure_motion(false);
     assert!(crops(frame(&mut runtime, &view, 4.05)).is_empty());
     assert!(

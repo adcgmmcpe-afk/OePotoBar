@@ -3,6 +3,26 @@
 
 use super::{JoinKind, JoinProgress, JoinStage};
 
+/// The French words of the loading screens, matching the home and pause screens.
+pub fn french(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "progressScreen.title.connectingExternal" => "Connexion au serveur…",
+        "progressScreen.title.connectingRealms" => "Connexion au Realm…",
+        "progressScreen.title.connectingLocal" => "Lancement du monde…",
+        "progressScreen.title.applyingPacks" => "Chargement des ressources",
+        "progressScreen.title.downloading" => "Téléchargement des packs %1",
+        "progressScreen.message.downloadStats" => "%1/s, reste %2",
+        "progressScreen.message.locating" => "Recherche du serveur",
+        "progressScreen.message.building" => "Construction du terrain",
+        "progressScreen.message.waitingForRealms" => "Cela peut prendre un moment",
+        "progressScreen.generating" => "Génération du monde",
+        "realmJoining.progressTitle" => "Connexion au Realm…",
+        "playscreen.fileSize.MB" => " Mo",
+        "playscreen.fileSize.GB" => " Go",
+        _ => return None,
+    })
+}
+
 /// The world-entry and dimension loading labels through the active language lookup.
 pub fn loading_words(stage: ui::LoadingStage, tr: &impl Fn(&str, &str) -> String) -> [String; 2] {
     match stage {

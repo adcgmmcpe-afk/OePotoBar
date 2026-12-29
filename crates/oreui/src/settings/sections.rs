@@ -459,7 +459,7 @@ fn binding_field(
         NEUTRAL80.shadow,
     )?;
     if state.focused || capturing {
-        content.canvas.frame(field, EDGE, theme::OUTLINE)?;
+        content.canvas.ring(field, theme::OUTLINE)?;
     }
     content
         .canvas

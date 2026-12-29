@@ -7,6 +7,10 @@ pub enum OreUiFont {
     Ten,
     Five,
     FiveBold,
+    /// The smooth Noto Sans face every menu uses; it loads beside [`Self::ALL`].
+    Smooth,
+    /// Its bold weight, for headings and labels.
+    SmoothBold,
 }
 
 impl OreUiFont {
@@ -19,11 +23,16 @@ impl OreUiFont {
             Self::Ten => &carriers::FONT_TEN,
             Self::Five => &carriers::FONT_FIVE,
             Self::FiveBold => &carriers::FONT_FIVE_BOLD,
+            Self::Smooth | Self::SmoothBold => &carriers::FONT_SMOOTH,
         }
     }
 
     /// Returns the shipped family name used by the theme and font catalog.
     pub const fn name(self) -> &'static str {
-        self.carrier().font_face.unwrap().name
+        match self {
+            Self::Smooth => crate::mod_panel::NOTO_FONT_NAME,
+            Self::SmoothBold => crate::mod_panel::NOTO_BOLD_FONT_NAME,
+            _ => self.carrier().font_face.unwrap().name,
+        }
     }
 }

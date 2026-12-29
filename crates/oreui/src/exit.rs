@@ -125,11 +125,11 @@ mod tests {
     }
 
     fn quit_face(nodes: &[UiNode]) -> Option<(UiRect, u8)> {
-        nodes.iter().find_map(|node| match node.visual() {
-            ui::UiVisual::Solid { color, .. } if color[..3] == theme::DESTRUCTIVE.fill[..3] => {
-                Some((node.bounds(), color[3]))
-            }
-            _ => None,
+        nodes.iter().find_map(|node| {
+            crate::test_support::fills(node)
+                .into_iter()
+                .find(|color| color[..3] == theme::DESTRUCTIVE.fill[..3])
+                .map(|color| (node.bounds(), color[3]))
         })
     }
 
@@ -144,7 +144,7 @@ mod tests {
         let end = quit_face(&settled).unwrap();
         assert!(start.0.min().y() > end.0.min().y());
         assert!(start.1 < end.1);
-        assert_eq!(end.1, 255);
+        assert_eq!(end.1, theme::DESTRUCTIVE.fill[3]);
         let (_, closing_hits) = frame(&mut screen, false, 2.0);
         assert!(closing_hits.is_empty());
         let (closing, _) = frame(&mut screen, false, 2.04);
@@ -159,7 +159,7 @@ mod tests {
         let mut screen = OreUiScreen::default();
         screen.transitions.configure_motion(false);
         let (nodes, _) = frame(&mut screen, true, 0.0);
-        assert_eq!(quit_face(&nodes).unwrap().1, 255);
+        assert_eq!(quit_face(&nodes).unwrap().1, theme::DESTRUCTIVE.fill[3]);
         assert!(frame(&mut screen, false, 0.001).0.is_empty());
     }
 
@@ -167,17 +167,13 @@ mod tests {
     fn control_fills(nodes: &[UiNode], bounds: UiRect) -> Vec<[u8; 4]> {
         nodes
             .iter()
-            .filter_map(|node| match node.visual() {
-                ui::UiVisual::Solid { color, .. }
-                    if node.bounds().min().x() >= bounds.min().x()
-                        && node.bounds().min().y() >= bounds.min().y()
-                        && node.bounds().max().x() <= bounds.max().x()
-                        && node.bounds().max().y() <= bounds.max().y() =>
-                {
-                    Some(*color)
-                }
-                _ => None,
+            .filter(|node| {
+                node.bounds().min().x() >= bounds.min().x()
+                    && node.bounds().min().y() >= bounds.min().y()
+                    && node.bounds().max().x() <= bounds.max().x()
+                    && node.bounds().max().y() <= bounds.max().y()
             })
+            .flat_map(crate::test_support::fills)
             .collect()
     }
 
@@ -217,10 +213,13 @@ mod tests {
         view.focused_action = Some(MenuAction::DismissDialog);
         let (focused, _) = frame_with_view(&mut screen, true, 2.0, &view);
         assert_eq!(control_fills(&focused, *close), close_idle);
-        assert!(focused.iter().any(|node| {
-            node.bounds().min().x() < cancel.min().x()
-                && node.bounds().max().x() > cancel.max().x()
-                && matches!(node.visual(), ui::UiVisual::Solid { color, .. } if *color == theme::OUTLINE)
-        }), "keyboard focus outlines Cancel");
+        assert!(
+            focused.iter().any(|node| {
+                node.bounds().min().x() < cancel.min().x()
+                    && node.bounds().max().x() > cancel.max().x()
+                    && crate::test_support::fills(node).contains(&theme::OUTLINE)
+            }),
+            "keyboard focus outlines Cancel"
+        );
     }
 }

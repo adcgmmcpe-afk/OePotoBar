@@ -21,7 +21,6 @@ impl Originals {
             images: images.clone(),
             masks,
             sprites: images.sprites,
-            loading_frames: images.loading_frames,
             animations: images.animations,
         }
     }

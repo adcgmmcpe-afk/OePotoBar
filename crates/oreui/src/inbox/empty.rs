@@ -1,7 +1,7 @@
 //! Native empty-message illustrations in a bordered, category-specific card.
 
 use super::super::paint::Bounds;
-use super::super::theme::{BORDER, CAPTION, EDGE, NEUTRAL80, SECONDARY_BUTTON, TEXT, TEXT_DIMMEST};
+use super::super::theme::{BORDER, CAPTION, NEUTRAL80, SECONDARY_BUTTON, TEXT, TEXT_DIMMEST};
 use super::{Canvas, PaintError};
 use crate::images::INBOX_EMPTY_IMAGES;
 use ui_engine::engine::screen::Translate;
@@ -57,8 +57,7 @@ pub(super) fn draw(
     };
     let bottom = bounds[1] + pad * 4.0 + title_height + image_height + caption_height;
     let panel = [bounds[0], bounds[1], bounds[2], bottom];
-    canvas.fill(panel, NEUTRAL80.fill)?;
-    canvas.frame(panel, EDGE, BORDER)?;
+    canvas.shape(panel, crate::theme::CONTROL_RADIUS, NEUTRAL80.fill, BORDER)?;
     let inner = [panel[0] + pad, panel[1] + pad, panel[2] - pad];
     canvas.centered_wrapped_text(&title, [inner[0], inner[1]], width, SECONDARY_BUTTON, TEXT)?;
     let top = inner[1] + title_height + pad;

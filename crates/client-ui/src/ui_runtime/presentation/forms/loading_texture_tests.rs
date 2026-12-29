@@ -72,15 +72,12 @@ fn loading_screen_keeps_artwork_uvs_with_the_pixels_they_address() {
         after.get_pixel(title_x, title_y),
         "the title sampled another artwork's region"
     );
-    presentation.set_server_ui_pack(&super::ServerUiPack {
-        textures: vec![(format!("{title}.png"), png([900, 300], [20, 30, 220, 255]))],
-        ..Default::default()
-    });
-    let replaced = snapshot::rasterize(&settled(&player_runtime, &mut presentation));
+    presentation.set_server_ui_pack(&super::ServerUiPack::default());
+    let without = snapshot::rasterize(&settled(&player_runtime, &mut presentation));
     assert_eq!(
-        *replaced.get_pixel(title_x, title_y),
-        image::Rgba([20, 30, 220, 255]),
-        "same-key pack replacement kept old artwork"
+        before.get_pixel(title_x, title_y),
+        without.get_pixel(title_x, title_y),
+        "a server pack replaced the client's title"
     );
 }
 
@@ -95,13 +92,8 @@ fn settled(
         let atlas = engine.textures.lock();
         let backdrop_ready = !atlas.has_image("textures/blocks/dirt")
             || atlas.placement("textures/blocks/dirt").is_some();
-        let has_title = atlas.has_image(ui_engine::textures::TITLE_KEY);
         drop(atlas);
-        backdrop_ready
-            && (!has_title
-                || presentation
-                    .title_icon(&presentation.menu.menu_artwork.refs)
-                    .is_some())
+        backdrop_ready && presentation.home_title_icon().is_some()
     });
     presentation.finish_menu_artwork();
     frame(player_runtime, presentation)
@@ -179,32 +171,8 @@ fn zeqa_loading_pixels_survive_artwork_repacking_and_pack_reload() {
         "Zeqa hides its loading bar"
     );
     before.validate().unwrap();
-    let title_icon = presentation
-        .title_icon(&presentation.menu.menu_artwork.refs)
-        .expect("the pack title is ready for loading-screen painting");
+    // The server's own title never replaces the client's.
     carrier::title_bounds(&presentation);
-    let title_bytes = &pack
-        .textures
-        .iter()
-        .find(|(key, _)| key == &format!("{}.png", ui_engine::textures::TITLE_KEY))
-        .unwrap()
-        .1;
-    let title = image::load_from_memory(title_bytes).unwrap().into_rgba8();
-    assert_eq!(
-        title_icon.uv[2..],
-        [title.width() as u16, title.height() as u16]
-    );
-    let page = &before.textures.pages()[usize::from(title_icon.page)];
-    for (y, row) in title
-        .as_raw()
-        .chunks_exact(title.width() as usize * 4)
-        .enumerate()
-    {
-        let at = ((usize::from(title_icon.uv[1]) + y) * page.dimensions()[0] as usize
-            + usize::from(title_icon.uv[0]))
-            * 4;
-        assert_eq!(&page.pixels()[at..at + row.len()], row);
-    }
     let path = std::env::temp_dir().join(format!("zeqa-repack-{}.png", std::process::id()));
     std::fs::write(&path, png([512, 512], [20, 220, 30, 255])).unwrap();
     let mut set = presentation.menu.menu_artwork_set.clone();

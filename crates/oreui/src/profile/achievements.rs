@@ -32,29 +32,21 @@ pub(super) fn draw(
         ("Recently completed achievements", completed, SUCCESS_TINT),
     ] {
         let label_width = (canvas.measure(title, CAPTION)? + canvas.r(1.6)).min(b[2] - b[0]);
-        canvas.fill([b[0], y, b[0] + label_width, y + canvas.r(3.0)], tint)?;
-        canvas.frame(
+        canvas.shape(
             [b[0], y, b[0] + label_width, y + canvas.r(3.0)],
-            0.2,
+            crate::theme::CONTROL_RADIUS,
+            tint,
             BORDER,
         )?;
-        canvas.fill(
+        canvas.shape(
             [
                 b[0] + label_width - canvas.r(0.2),
                 y + canvas.r(2.2),
                 b[2],
                 y + canvas.r(3.0),
             ],
+            crate::theme::CONTROL_RADIUS,
             tint,
-        )?;
-        canvas.frame(
-            [
-                b[0] + label_width - canvas.r(0.2),
-                y + canvas.r(2.2),
-                b[2],
-                y + canvas.r(3.0),
-            ],
-            0.2,
             BORDER,
         )?;
         canvas.text(
@@ -95,8 +87,12 @@ fn achievement(
     let name_height = canvas.measure_height(&entry.name, width, BODY)?;
     let description_height = canvas.measure_height(&entry.description, width, CAPTION)?;
     let height = (name_height + description_height + canvas.r(1.6)).max(canvas.r(7.2));
-    canvas.fill([b[0], b[1], b[2], b[1] + height], NEUTRAL.fill)?;
-    canvas.frame([b[0], b[1], b[2], b[1] + height], 0.2, BORDER)?;
+    canvas.shape(
+        [b[0], b[1], b[2], b[1] + height],
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL.fill,
+        BORDER,
+    )?;
     if let Some(icon) = artwork.get(&entry.image.path) {
         let y = b[1] + (height - canvas.r(5.2)) * 0.5;
         canvas.icon_ref(

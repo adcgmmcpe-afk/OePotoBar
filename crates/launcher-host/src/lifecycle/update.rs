@@ -445,6 +445,8 @@ pub fn configure(mut preferences: Preferences) {
     });
     if *CHECKS_DISABLED {
         preferences.checks = false;
+        // An earlier download must not replace and reopen a build that stays as it is.
+        preferences.install_on_quit = false;
     }
     let force = STATE
         .lock()

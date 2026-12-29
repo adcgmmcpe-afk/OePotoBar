@@ -6,7 +6,7 @@ use super::{
     icons::Icon,
     paint::{Bounds, Canvas},
     settings::controls::toggle_control,
-    theme::{Appearance, BODY, CAPTION, EDGE, HEADER5, NEUTRAL80, PRIMARY_ROLE, TEXT, TEXT_DIMMER},
+    theme::{Appearance, BODY, CAPTION, HEADER5, NEUTRAL80, PRIMARY_ROLE, TEXT, TEXT_DIMMER},
     widgets::{self, Variant},
 };
 use launcher::{
@@ -66,6 +66,7 @@ impl OreUiScreen {
             frame.solid_page,
             originals.as_deref(),
         );
+        canvas.french = self.french;
         canvas.appearance = Appearance::from_dark(view.settings_options.oreui_dark_mode());
         canvas.seconds = frame.now;
         self.transitions.begin_frame(
@@ -118,9 +119,12 @@ impl Painter<'_, '_> {
     fn panel(&mut self, b: Bounds) -> Result<(), PaintError> {
         let mut fill = self.canvas.role(NEUTRAL80).fill;
         fill[3] = 232;
-        self.canvas.fill(b, fill)?;
-        self.canvas
-            .frame(b, EDGE, self.canvas.role(NEUTRAL80).border)?;
+        self.canvas.shape(
+            b,
+            crate::theme::CONTROL_RADIUS,
+            fill,
+            self.canvas.role(NEUTRAL80).border,
+        )?;
         self.panels.push(bounds(b)?);
         Ok(())
     }
@@ -184,8 +188,8 @@ impl Painter<'_, '_> {
         }
         let [knob_x, knob_y] = [self.r(0.4), self.r(1.2)];
         let knob = [at - knob_x, middle - knob_y, at + knob_x, middle + knob_y];
-        self.canvas.fill(knob, [255; 4])?;
-        self.canvas.frame(knob, EDGE, [0, 0, 0, 255])?;
+        self.canvas
+            .shape(knob, crate::theme::CONTROL_RADIUS, [255; 4], [0, 0, 0, 255])?;
         let action = MenuAction::from(EditorAction::Drag(track));
         let area = [left, top, right, top + self.r(TRACK_ROW)];
         self.canvas.hit(action, area)?;
@@ -343,7 +347,7 @@ impl Painter<'_, '_> {
         )?;
         let mut right = width - margin;
         let button = self
-            .r(8.8)
+            .r(10.4)
             .min((width - margin * 2.0 - control - gap * 3.0) / 3.0);
         let panel = self.editor.panel;
         let mut entries = vec![("Hide", Variant::Neutral, EditorAction::ToggleInterface)];

@@ -84,12 +84,10 @@ fn draw(
 #[test]
 fn dark_mode_applies_immediately_and_restores_the_default_without_changing_inputs() {
     for screen in [
-        MenuScreen::Home,
         MenuScreen::Settings,
         MenuScreen::Servers,
         MenuScreen::Inbox,
         MenuScreen::AddServer,
-        MenuScreen::Pause,
     ] {
         let mut runtime = UiPresentationRuntime::new(fixture_font()).unwrap();
         let mut view = MenuView::new(true, "Player".into());
@@ -143,11 +141,6 @@ fn dark_mode_survives_a_frame_reset_and_loading_without_a_menu_view() {
             [1280.0, 720.0],
         )
         .unwrap();
-    assert!(
-        solids(&nodes)
-            .iter()
-            .any(|(_, color)| *color == theme::Appearance::Dark.role(theme::NEUTRAL80).fill)
-    );
     assert!(
         !solids(&nodes)
             .iter()

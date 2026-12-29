@@ -184,9 +184,8 @@ fn server_row(
     let motion = canvas.feedback(state, true, selected, super::motion::Kind::Surface);
     super::sidebar::transparent_background(canvas, b, motion)?;
     if motion.focus > 0.0 {
-        canvas.frame(
+        canvas.ring(
             b,
-            super::theme::EDGE,
             super::motion::opacity(super::theme::OUTLINE, motion.focus),
         )?;
     }

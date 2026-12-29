@@ -323,9 +323,12 @@ fn connecting_progress_survives_a_pending_disconnect() {
     let mut view = MenuView::new(true, "Player".into());
     view.connecting = true;
     view.disconnect_message = Some("network session failed: closed".into());
-    let title =
-        launcher::menu::join_progress::shown(&view.feeds.join, &|_, fallback| fallback.to_owned())
-            .title;
+    let title = launcher::menu::join_progress::shown(&view.feeds.join, &|key, fallback| {
+        launcher::menu::join_progress::french(key)
+            .unwrap_or(fallback)
+            .to_owned()
+    })
+    .title;
     presentation.set_menu_view(Some(view));
     let metrics = ui_engine::text_metrics::TextMetrics::for_viewport(
         [1280, 720],

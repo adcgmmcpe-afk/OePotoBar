@@ -41,6 +41,7 @@ mod render;
 mod retained_paint;
 pub use retained_paint::RetainedPaint;
 mod rounded;
+pub use rounded::{RoundedPaint, rounded_mesh};
 pub mod screen;
 pub mod screen_cache;
 mod server_form;
@@ -54,6 +55,7 @@ use crate::textures::{TextureSet, Textures};
 use render::render_with;
 use screen::{CustomDraw, CustomRenderer, PaintError, PaintFrame, ScreenRegistry};
 use text_paint::TextPaint;
+pub use vector_paths::{VectorShape, vector_mesh};
 
 /// A snapshot of [`FormEngine::texture_stamp`]; equal stamps mean paints resolve the same
 /// textures.

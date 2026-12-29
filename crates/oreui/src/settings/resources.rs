@@ -217,8 +217,9 @@ pub(super) fn note(
             .canvas
             .measure_height(text, (right - left - 2.0 * pad).max(1.0), CAPTION)?;
     let bounds = [left, content.y, right, content.y + height + 2.0 * pad];
-    content.canvas.fill(bounds, fill)?;
-    content.canvas.frame(bounds, EDGE, theme::BORDER)?;
+    content
+        .canvas
+        .shape(bounds, crate::theme::CONTROL_RADIUS, fill, theme::BORDER)?;
     content.canvas.text(
         text,
         [left + pad, content.y + pad],
@@ -245,13 +246,12 @@ pub(super) fn accordion(
         .canvas
         .feedback(state, true, false, super::super::motion::Kind::Surface);
     let role = content.canvas.role(theme::NEUTRAL80);
-    content
-        .canvas
-        .fill(bounds, motion.color(role.fill, role.hovered, role.pressed))?;
-    content.canvas.frame(bounds, EDGE, theme::BORDER)?;
-    content
-        .canvas
-        .specular(bounds, role.specular[0], role.specular[1])?;
+    content.canvas.shape(
+        bounds,
+        theme::CONTROL_RADIUS,
+        motion.color(role.fill, role.hovered, role.pressed),
+        theme::BORDER,
+    )?;
     let pad = content.canvas.r(1.2);
     content.canvas.text_line(
         label,
@@ -269,9 +269,8 @@ pub(super) fn accordion(
         fraction,
     )?;
     if motion.focus > 0.0 {
-        content.canvas.frame(
+        content.canvas.ring(
             bounds,
-            EDGE,
             super::super::motion::opacity(theme::OUTLINE, motion.focus),
         )?;
     }

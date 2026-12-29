@@ -765,10 +765,20 @@ impl MenuRuntime {
             MenuScreen::Pause => {
                 let mut actions = vec![
                     MenuAction::PauseResume,
+                    MenuAction::PauseModules,
                     MenuAction::PauseSettings,
+                    MenuAction::Navigate(MenuScreen::Friends),
                     MenuAction::Navigate(MenuScreen::DressingRoom),
-                    MenuAction::PauseDisconnect,
                 ];
+                if self
+                    .preferences
+                    .settings_options
+                    .value(launcher::menu::settings_options::SettingId::RecordReplays)
+                    != 0
+                {
+                    actions.push(MenuAction::Replays(launcher::replays::Action::SaveRecent));
+                }
+                actions.push(MenuAction::PauseDisconnect);
                 if self.hosting_world() {
                     actions.push(MenuAction::Invite(launcher::menu::invite::Action::Open));
                 }

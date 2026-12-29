@@ -3,7 +3,8 @@
 
 use super::{MAX_IMPORT_WRITES, State};
 use anyhow::{Result, bail};
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
+use ui::mod_hud::HudImage;
 use ui::mod_hud::{ElementStates, HiddenElements, HudViewport};
 #[path = "hud/surface.rs"]
 pub(super) mod surface;
@@ -27,6 +28,9 @@ pub(super) struct HudState {
     /// The index of the last admitted surface document, which lets a control patch to it
     /// revalidate only what the patch changes.
     index: ui::mod_panel::HudIndex,
+    /// The committed images by name.
+    pub images: BTreeMap<String, HudImage>,
+    pending_images: Option<BTreeMap<String, HudImage>>,
     pub hidden: HiddenElements,
     pending_hidden: Option<HiddenElements>,
     pub local_messages: Vec<String>,
@@ -48,6 +52,8 @@ impl HudState {
             surface_revision: 0,
             pending_surface: None,
             index: self.index.clone(),
+            images: self.images.clone(),
+            pending_images: None,
             hidden: self.hidden,
             pending_hidden: None,
             local_messages: self.local_messages.clone(),
@@ -65,6 +71,7 @@ impl HudState {
             self.pending_surface = transaction.pending_surface.take();
             self.index = transaction.index;
         }
+        self.pending_images = transaction.pending_images;
         self.pending_hidden = transaction.pending_hidden;
         self.pending_messages = transaction.pending_messages;
     }
@@ -98,6 +105,8 @@ impl HudState {
             surface_revision: _,
             pending_surface,
             index,
+            images: _,
+            pending_images,
             hidden: _,
             pending_hidden,
             local_messages: _,
@@ -108,6 +117,7 @@ impl HudState {
             text: _,
         } = self;
         *pending_surface = None;
+        *pending_images = None;
         *pending_hidden = None;
         pending_messages.clear();
         *measures = 0;
@@ -149,6 +159,9 @@ impl HudState {
             self.surface = surface;
             self.surface_revision = Self::next_revision();
         }
+        if let Some(images) = self.pending_images.take() {
+            self.images = images;
+        }
         if let Some(hidden) = self.pending_hidden.take() {
             self.hidden = hidden;
         }
@@ -168,6 +181,45 @@ pub(super) fn admit(state: &mut State) -> Result<Result<(), String>> {
     })
 }
 
+/// Stages one retained image, or its removal, within the mod's image count and size limits.
+pub(super) fn set_image(
+    state: &mut State,
+    name: String,
+    image: Option<super::cinnabar::extension::hud::Image>,
+) -> Result<Result<(), String>> {
+    if let Err(error) = admit(state)? {
+        return Ok(Err(error));
+    }
+    if !ui::mod_panel::identifier(&name) {
+        return Ok(Err("HUD image name is invalid".into()));
+    }
+    let hud = &mut state.hud;
+    let images = hud.pending_images.get_or_insert_with(|| hud.images.clone());
+    let Some(image) = image else {
+        images.remove(&name);
+        return Ok(Ok(()));
+    };
+    let size = [image.width, image.height];
+    if size
+        .iter()
+        .any(|side| !(1..=mod_api::MAX_HUD_IMAGE_SIDE).contains(side))
+        || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+    {
+        return Ok(Err("HUD image size is invalid".into()));
+    }
+    if !images.contains_key(&name) && images.len() >= mod_api::MAX_HUD_IMAGES {
+        return Ok(Err("mod has too many HUD images".into()));
+    }
+    images.insert(
+        name,
+        HudImage {
+            size,
+            rgba: image.rgba.into(),
+        },
+    );
+    Ok(Ok(()))
+}
+
 /// Stages local system feedback without creating an outbound chat or command packet.
 pub(super) fn local_message(state: &mut State, text: String) -> Result<Result<(), String>> {
     if let Err(error) = admit(state)? {
@@ -184,6 +236,64 @@ pub(super) fn local_message(state: &mut State, text: String) -> Result<Result<()
     }
     state.hud.pending_messages.push(text);
     Ok(Ok(()))
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::super::cinnabar::extension::hud::Image;
+    use super::*;
+
+    fn image(side: u32, value: u8) -> Option<Image> {
+        Some(Image {
+            width: side,
+            height: side,
+            rgba: vec![value; (side * side * 4) as usize],
+        })
+    }
+
+    /// Images publish with their callback, keep their names' limits and need hud authority.
+    #[test]
+    fn images_are_transactional_bounded_and_require_hud_authority() {
+        let mut state = State::new(
+            super::super::ModGrants::default(),
+            String::new(),
+            Default::default(),
+        );
+        let set = |state: &mut State, name: &str, image| {
+            state.writes = 0;
+            set_image(state, name.into(), image).unwrap()
+        };
+        assert!(set(&mut state, "map", image(2, 1)).is_err());
+        state.grants.hud = true;
+        for count in 0..mod_api::MAX_HUD_IMAGES {
+            set(&mut state, &format!("map-{count}"), image(2, 1)).unwrap();
+        }
+        assert!(set(&mut state, "extra", image(2, 1)).is_err());
+        assert!(set(&mut state, "map-0", image(0, 1)).is_err());
+        assert!(
+            set(
+                &mut state,
+                "map-0",
+                image(mod_api::MAX_HUD_IMAGE_SIDE + 1, 1)
+            )
+            .is_err()
+        );
+        let mut short = image(2, 1);
+        short.as_mut().unwrap().rgba.pop();
+        assert!(set(&mut state, "map-0", short).is_err());
+        assert!(set(&mut state, "#map", image(2, 1)).is_err());
+        assert!(state.hud.images.is_empty());
+        state.hud.commit();
+        assert_eq!(state.hud.images.len(), mod_api::MAX_HUD_IMAGES);
+
+        set(&mut state, "map-0", image(2, 9)).unwrap();
+        state.hud.rollback();
+        state.hud.commit();
+        assert_eq!(state.hud.images["map-0"].rgba[0], 1);
+        set(&mut state, "map-0", None).unwrap();
+        state.hud.commit();
+        assert!(!state.hud.images.contains_key("map-0"));
+    }
 }
 
 #[cfg(test)]

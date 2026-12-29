@@ -11,6 +11,27 @@ Every function except `set-label` requires hud authority.
 
 ## Types
 
+<a id="type-image"></a>
+
+### `image`
+
+Pixels of one named image: `width * height` straight-alpha sRGB RGBA texels, row by row
+from the top left. Each side is 1 to `MAX_HUD_IMAGE_SIDE`.
+
+```wit
+record image {
+    width: u32,
+    height: u32,
+    rgba: list<u8>,
+}
+```
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `width` | `u32` |  |
+| `height` | `u32` |  |
+| `rgba` | `list<u8>` |  |
+
 <a id="type-viewport"></a>
 
 ### `viewport`
@@ -173,6 +194,21 @@ the document, without namespace and optionally with an `@` base as a document ke
 a replacement control object, or to null to remove one. The patched document is
 validated as `set-surface` validates a whole one, and only the controls whose
 resolution reads a replaced definition, embedded ones included, are laid out again.
+
+<a id="set-image"></a>
+
+### `set-image`
+
+```wit
+set-image: func(name: string, image: option<image>) -> result<_, string>;
+```
+
+Retains or replaces one of this mod's images, at most `MAX_HUD_IMAGES`; none removes it.
+A surface binding `{"image": name}` bound to an image control's `#texture` draws it, and
+draws nothing while the mod has no such image. Replacing the pixels alone redraws without
+an `update-surface`. Names are as binding names, without the leading `#`.
+
+Types: [`image`](hud.md#type-image).
 
 <a id="read-viewport"></a>
 

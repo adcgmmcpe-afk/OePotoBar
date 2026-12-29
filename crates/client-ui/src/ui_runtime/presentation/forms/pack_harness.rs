@@ -624,7 +624,7 @@ fn start_screen_text_resolves_through_the_language_table() {
         .append_menu(&runtime, &mut nodes, &mut next, metrics, 1280.0, 720.0)
         .unwrap();
     let texts = drawn_texts(&nodes);
-    for label in ["Play", "Settings"] {
+    for label in ["Solo", "Multijoueur"] {
         assert!(
             texts.iter().any(|text| text == label),
             "{label} in {texts:?}"

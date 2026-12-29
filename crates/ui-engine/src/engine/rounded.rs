@@ -83,15 +83,38 @@ impl ShapeCache {
 
 /// One rounded shape in logical pixels with a solid fill and optional inside border.
 #[derive(Clone, Copy)]
-pub(super) struct RoundedPaint {
-    pub(super) size: [f32; 2],
-    pub(super) radius: f32,
-    pub(super) fill: [u8; 4],
-    pub(super) border: f32,
-    pub(super) border_color: [u8; 4],
+pub struct RoundedPaint {
+    pub size: [f32; 2],
+    pub radius: f32,
+    pub fill: [u8; 4],
+    pub border: f32,
+    pub border_color: [u8; 4],
 }
 
 thread_local! { static SHAPES: RefCell<ShapeCache> = RefCell::default(); }
+
+/// The cached antialiased geometry for `paint` on the solid `page`, with radius and border
+/// clamped to its size.
+pub fn rounded_mesh(paint: RoundedPaint, dpi: f32, page: u16) -> Option<Arc<UiMesh>> {
+    let [width, height] = paint.size;
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let half = width.min(height) * 0.5;
+    let key = Key {
+        width: width.to_bits(),
+        height: height.to_bits(),
+        radius: paint.radius.clamp(0.0, half).to_bits(),
+        fringe: geometry::coverage_width(dpi).to_bits(),
+        page,
+        color: paint.fill,
+        end_color: paint.fill,
+        horizontal: false,
+        border: paint.border.clamp(0.0, half).to_bits(),
+        border_color: paint.border_color,
+    };
+    SHAPES.with(|shapes| shapes.borrow_mut().get_or_create(key))
+}
 
 impl Canvas<'_> {
     /// Draws an antialiased rounded rectangle. `color2` with `gradient_direction`
@@ -155,24 +178,7 @@ impl Canvas<'_> {
 
     /// The cached antialiased geometry for `paint`, with radius and border clamped to its size.
     pub(super) fn rounded_shape(&self, paint: RoundedPaint) -> Option<Arc<UiMesh>> {
-        let [width, height] = paint.size;
-        if width <= 0.0 || height <= 0.0 {
-            return None;
-        }
-        let half = width.min(height) * 0.5;
-        let key = Key {
-            width: width.to_bits(),
-            height: height.to_bits(),
-            radius: paint.radius.clamp(0.0, half).to_bits(),
-            fringe: geometry::coverage_width(self.metrics.dpi_scale.get()).to_bits(),
-            page: self.solid_page,
-            color: paint.fill,
-            end_color: paint.fill,
-            horizontal: false,
-            border: paint.border.clamp(0.0, half).to_bits(),
-            border_color: paint.border_color,
-        };
-        SHAPES.with(|shapes| shapes.borrow_mut().get_or_create(key))
+        rounded_mesh(paint, self.metrics.dpi_scale.get(), self.solid_page)
     }
 }
 

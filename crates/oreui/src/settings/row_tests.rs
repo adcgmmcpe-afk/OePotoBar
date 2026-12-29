@@ -392,16 +392,17 @@ fn graphics_group_rows_keep_the_same_horizontal_gutters_as_regular_rows() {
             let regular = tracks[&(index("field_of_view") as u16)];
             assert_eq!(nested.min().x(), regular.min().x());
             assert_eq!(nested.max().x(), regular.max().x());
-            assert_eq!(
+            let gutters = [
                 nested.min().x() - 100.0,
-                row("smooth_lighting").max().x() - nested.max().x()
-            );
+                row("smooth_lighting").max().x() - nested.max().x(),
+            ];
+            assert!((gutters[0] - gutters[1]).abs() < 0.001, "{gutters:?}");
         }
     }
 }
 
 #[test]
-fn every_detail_row_keeps_its_own_edges_before_the_next_heading() {
+fn every_detail_row_ends_in_its_own_hairline_before_the_next_heading() {
     let action = MenuAction::SettingsFullscreen(true);
     for (hovered, pressed) in [(false, false), (true, false), (true, true)] {
         let mut view = MenuView::new(true, "Player".into());
@@ -433,10 +434,17 @@ fn every_detail_row_keeps_its_own_edges_before_the_next_heading() {
             content.heading("Pause", "Description").unwrap();
         });
         let fills = solids(&nodes);
-        for [left, top, right, bottom] in rows {
-            assert!(fills.contains(&([left, top, right, bottom], NEUTRAL.fill)));
-            assert!(fills.contains(&([left, top, right, top + edge], [255, 255, 255, 26])));
-            assert!(fills.contains(&([left, bottom - edge, right, bottom], [0, 0, 0, 77])));
+        for [_, top, _, bottom] in rows {
+            let lines: Vec<_> = fills
+                .iter()
+                .filter(|(b, color)| {
+                    *color == theme::BORDER && b[1] >= top && b[3] <= bottom + 0.001
+                })
+                .collect();
+            let [(line, _)] = lines.as_slice() else {
+                panic!("one hairline closes the row: {fills:?}");
+            };
+            assert!((line[3] - bottom).abs() < 0.001 && line[3] - line[1] < edge);
         }
     }
 }
@@ -897,7 +905,7 @@ fn favorite_star_reveals_without_moving_the_setting_and_stays_gold_when_saved() 
     view.settings.pointer = Some([110.0, 120.0]);
     let (hover, outline) = render(&view);
     assert_eq!(idle, hover);
-    assert!(outline.as_ref().unwrap().contains(&TEXT));
+    assert!(outline.as_ref().unwrap().contains(&TEXT), "{outline:?}");
     view.settings.pointer = None;
     view.touch_input = true;
     assert_eq!(render(&view).1, outline);

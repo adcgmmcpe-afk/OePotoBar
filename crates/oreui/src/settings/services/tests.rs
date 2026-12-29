@@ -225,7 +225,7 @@ fn empty_pack_library_still_renders_the_always_active_vanilla_base() {
 }
 
 #[test]
-fn checked_language_radio_has_the_primary_diamond_face() {
+fn checked_language_radio_has_the_accent_face() {
     let mut view = MenuView::new(true, "Player".into());
     view.language_choices = vec![("en_US".into(), "English".into())].into();
     let (_, _, nodes) = paint(HashMap::new(), |canvas| {
@@ -240,11 +240,11 @@ fn checked_language_radio_has_the_primary_diamond_face() {
         };
         language(&mut content).unwrap();
     });
-    assert!(nodes.iter().any(|node| match node.visual() {
-        ui::UiVisual::Solid { color, .. } | ui::UiVisual::RotatedSprite { color, .. } =>
-            *color == theme::PRIMARY_ROLE.fill,
-        _ => false,
-    }));
+    assert!(
+        nodes
+            .iter()
+            .any(|node| crate::test_support::fills(node).contains(&theme::PRIMARY_ROLE.fill))
+    );
 }
 
 /// Touch availability selects editable controls while desktop-only hosts retain their hint.

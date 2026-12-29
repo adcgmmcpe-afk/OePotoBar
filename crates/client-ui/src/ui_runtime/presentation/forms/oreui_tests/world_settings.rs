@@ -12,40 +12,6 @@ fn local(action: A) -> MenuAction {
 }
 
 #[test]
-fn create_world_draws_its_shipped_category_art() {
-    use oreui::images::{WORLD_CATEGORY_ICONS, checkout_compiled_dir, load_optional_oreui_images};
-    let Some(images) = load_optional_oreui_images(&checkout_compiled_dir()) else {
-        eprintln!(
-            "skipping create_world_draws_its_shipped_category_art: compiled OreUI artwork carrier unavailable"
-        );
-        return;
-    };
-    let mut runtime = UiPresentationRuntime::new(fixture_font()).unwrap();
-    runtime.enable_oreui_originals(images).unwrap();
-    let mut view = MenuView::new(true, "Fixture".into());
-    view.screen = launcher::menu::MenuScreen::Play;
-    view.local.screen = Screen::Create;
-    let metrics = TextMetrics::for_viewport([1280, 900], ui::DpiScale::new(1.0).unwrap(), Some(2));
-    let mut nodes = Vec::new();
-    runtime
-        .append_oreui_screen(
-            &view,
-            &mut nodes,
-            &mut 1,
-            metrics,
-            [1280.0, 900.0],
-            None,
-            &|_| None,
-        )
-        .unwrap();
-    let originals = runtime.screens.oreui.originals.as_ref().unwrap();
-    for key in WORLD_CATEGORY_ICONS {
-        let sprite = originals.sprite(key).unwrap();
-        assert!(nodes.iter().any(|node| matches!(node.visual(), ui::UiVisual::Sprite {texture_page, uv, ..} if *texture_page == originals.page() + sprite.page && *uv == sprite.bounds)), "missing world category art {key}");
-    }
-}
-
-#[test]
 fn create_world_keeps_sidebar_scroll_independent_and_reveals_keyboard_choices() {
     let mut runtime = UiPresentationRuntime::new(fixture_font()).unwrap();
     let mut view = MenuView::new(true, "Fixture".into());

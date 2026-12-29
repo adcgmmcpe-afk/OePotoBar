@@ -428,7 +428,7 @@ fn imported_pack_thumbnail_uses_the_ready_artwork_without_stretching() {
             )
         })
         .unwrap();
-    assert_eq!(image.bounds().width(), 2.0 * image.bounds().height());
+    assert!((image.bounds().width() - 2.0 * image.bounds().height()).abs() < 0.001);
 }
 
 #[test]

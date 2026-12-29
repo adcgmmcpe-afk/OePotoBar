@@ -21,7 +21,7 @@ fn draw_choice(selected: bool) -> Vec<ui::UiNode> {
 }
 
 #[test]
-fn unselected_segment_uses_the_light_secondary_face_and_dark_label() {
+fn unselected_segment_uses_the_secondary_face_and_label() {
     let nodes = draw_choice(false);
     assert!(
         solids(&nodes)
@@ -33,14 +33,13 @@ fn unselected_segment_uses_the_light_secondary_face_and_dark_label() {
 }
 
 #[test]
-fn selected_segment_marks_the_choice_with_a_centred_bottom_underline() {
+fn selected_segment_takes_the_accent_face() {
     let nodes = draw_choice(true);
-    let markers: Vec<_> = solids(&nodes)
-        .into_iter()
-        .filter(|(bounds, color)| *color == theme::TEXT && bounds[1] >= 150.0)
-        .collect();
-    assert_eq!(markers.len(), 1);
-    let bounds = markers[0].0;
-    assert!(((bounds[0] + bounds[2]) * 0.5 - 200.0).abs() < 0.001);
-    assert!(bounds[2] - bounds[0] < 100.0);
+    let drawn = solids(&nodes);
+    assert!(drawn.iter().any(|(_, color)| *color == theme::ACTIVE.fill));
+    assert!(
+        !drawn
+            .iter()
+            .any(|(_, color)| *color == theme::SECONDARY.fill)
+    );
 }

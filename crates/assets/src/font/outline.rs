@@ -11,6 +11,49 @@ pub fn rasterize_outline_font(
     raster_scale: u32,
     atlas_side: u32,
 ) -> Result<RuntimeFontCatalog, String> {
+    rasterize(bytes, em, raster_scale, atlas_side, false)
+}
+
+/// As [`rasterize_outline_font`], with every stroke one raster texel thicker on each side: a
+/// bold face from a regular one, whose advances stay the same.
+pub fn rasterize_bold_outline_font(
+    bytes: &[u8],
+    em: f32,
+    raster_scale: u32,
+    atlas_side: u32,
+) -> Result<RuntimeFontCatalog, String> {
+    rasterize(bytes, em, raster_scale, atlas_side, true)
+}
+
+/// Spreads each texel's coverage to its neighbours, diagonal ones a little less.
+fn thicken(rgba8: &mut [u8], [width, height]: [usize; 2]) {
+    let source: Vec<u8> = rgba8.iter().skip(3).step_by(4).copied().collect();
+    let near = |from: usize, size: usize| from.saturating_sub(1)..(from + 2).min(size);
+    for y in 0..height {
+        for x in 0..width {
+            let spread = near(y, height)
+                .flat_map(|row| near(x, width).map(move |column| (row, column)))
+                .map(|(row, column)| {
+                    let alpha = source[row * width + column];
+                    if row != y && column != x {
+                        (u16::from(alpha) * 3 / 4) as u8
+                    } else {
+                        alpha
+                    }
+                })
+                .max();
+            rgba8[(y * width + x) * 4 + 3] = spread.unwrap_or(0);
+        }
+    }
+}
+
+fn rasterize(
+    bytes: &[u8],
+    em: f32,
+    raster_scale: u32,
+    atlas_side: u32,
+    bold: bool,
+) -> Result<RuntimeFontCatalog, String> {
     if !em.is_finite()
         || !(1.0..=64.0).contains(&em)
         || !(1..=4).contains(&raster_scale)
@@ -21,9 +64,10 @@ pub fn rasterize_outline_font(
     let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
         .map_err(str::to_owned)?;
     let mut cells = Vec::new();
-    let characters = (0x20..=0x7e).filter_map(char::from_u32).chain([
-        '\u{b0}', '\u{b7}', '\u{d7}', '\u{2014}', '\u{2022}', '\u{2039}', '\u{203a}', '\u{2212}',
-        '\u{fffd}',
+    let characters = (' '..='~').chain('\u{a0}'..='\u{ff}').chain([
+        '\u{152}', '\u{153}', '\u{178}', '\u{2013}', '\u{2014}', '\u{2018}', '\u{2019}',
+        '\u{201c}', '\u{201d}', '\u{2022}', '\u{2026}', '\u{2039}', '\u{203a}', '\u{20ac}',
+        '\u{2212}', '\u{fffd}',
     ]);
     for codepoint in characters {
         let source = if font.lookup_glyph_index(codepoint) == 0 {
@@ -74,6 +118,9 @@ pub fn rasterize_outline_font(
                         (((top as usize + y) * size[0] as usize + left as usize + x) * 4) + 3;
                     rgba8[target] = alpha[y * dense.width + x];
                 }
+            }
+            if bold {
+                thicken(&mut rgba8, size.map(|side| side as usize));
             }
         }
         cells.push(CellGlyph {

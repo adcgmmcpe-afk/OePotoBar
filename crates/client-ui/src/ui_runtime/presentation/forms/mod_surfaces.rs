@@ -185,6 +185,20 @@ impl UiPresentationRuntime {
         }
     }
 
+    /// Installs mods' HUD images in whichever atlas owns this frame's engine.
+    pub(in super::super) fn publish_mod_images(&mut self) {
+        if let Some(engine) = self.engine.as_deref() {
+            let mut atlas = engine.textures.lock();
+            atlas.set_client_rasters(
+                mod_ui::HUD_IMAGE_NAMESPACE,
+                self.screens.mod_ui.hud_images(),
+            );
+            if let Some(logo) = super::super::menu_artwork::logo_halves() {
+                atlas.set_client_logo(logo);
+            }
+        }
+    }
+
     /// Keeps the label metrics `hud.measure-text` reads on the HUD's font and display scale.
     fn refresh_label_metrics(&mut self, metrics: TextMetrics) {
         if !self

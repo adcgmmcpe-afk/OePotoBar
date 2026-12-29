@@ -5,6 +5,7 @@ use super::super::motion::Kind;
 use super::super::paint::{Bounds, Canvas};
 use super::super::sidebar::background as row_background;
 use super::super::theme::{self, BODY, EDGE, NEUTRAL80, TEXT};
+use super::super::vector_icons::Symbol;
 use super::{localization, section_index};
 use crate::images::{SETTINGS_ICON_HIGHLIGHT_IMAGE, SETTINGS_ICONS};
 use launcher::menu::view::SettingsFocusAxis;
@@ -16,89 +17,46 @@ use ui_engine::engine::screen::Translate;
 /// Height of one group label, excluding its divider.
 const GROUP_HEIGHT: f32 = 4.8;
 
-/// One sidebar category; installed `art` is drawn when present, else the pixel `fill` and
-/// `glyph`.
+/// One sidebar category; installed `art` is drawn when present, else
+/// `symbol`.
 struct Tab {
     section: &'static str,
     title: &'static str,
     /// The group heading drawn above this category.
     group: Option<&'static str>,
     art: Option<&'static str>,
-    fill: [u8; 4],
-    glyph: Glyph,
-}
-
-#[derive(Clone, Copy)]
-enum Glyph {
-    Grid,
-    Person,
-    Mouse,
-    Gamepad,
-    Landscape,
-    Face,
-    Chest,
-    Shelves,
-    Puzzle,
-    Chat,
-    Discord,
-    Download,
+    symbol: Symbol,
 }
 
 /// Adds OreUI artwork to the shared section metadata.
 const fn tab(section: launcher::menu::settings_sections::SettingSection) -> Tab {
     use launcher::menu::settings_sections::SettingSection::*;
-    let (art, fill, glyph, group) = match section {
-        Accessibility => (
-            Some(SETTINGS_ICONS[0]),
-            [65, 99, 216],
-            Glyph::Person,
-            Some("Gameplay"),
-        ),
-        KeyboardAndMouse => (
-            Some(SETTINGS_ICONS[1]),
-            [147, 145, 132],
-            Glyph::Mouse,
-            Some("Controls"),
-        ),
-        ControllerAndSwitch => (
-            Some(SETTINGS_ICONS[2]),
-            [147, 145, 132],
-            Glyph::Gamepad,
-            None,
-        ),
-        Touch => (Some(SETTINGS_ICONS[3]), [147, 145, 132], Glyph::Grid, None),
-        Chat => (None, [74, 144, 226], Glyph::Chat, Some("options.social")),
-        Discord => (None, [88, 101, 242], Glyph::Discord, None),
-        OePotoBar => (None, [30, 111, 235], Glyph::Gamepad, None),
-        General => (Some(SETTINGS_ICONS[4]), [152, 100, 50], Glyph::Grid, None),
-        Updates => (None, [64, 113, 78], Glyph::Download, None),
-        Game => (None, [97, 141, 64], Glyph::Gamepad, None),
+    let (art, symbol, group) = match section {
+        Accessibility => (Some(SETTINGS_ICONS[0]), Symbol::Access, Some("Gameplay")),
+        KeyboardAndMouse => (Some(SETTINGS_ICONS[1]), Symbol::Keyboard, Some("Controls")),
+        ControllerAndSwitch => (Some(SETTINGS_ICONS[2]), Symbol::Gamepad, None),
+        Touch => (Some(SETTINGS_ICONS[3]), Symbol::Phone, None),
+        Chat => (None, Symbol::Bubble, Some("options.social")),
+        Discord => (None, Symbol::Link, None),
+        OePotoBar => (None, Symbol::Cube, None),
+        General => (Some(SETTINGS_ICONS[4]), Symbol::Grid, None),
+        Updates => (None, Symbol::Reload, None),
+        Game => (None, Symbol::Gamepad, None),
         Video => (
             Some(SETTINGS_ICONS[5]),
-            [193, 142, 62],
-            Glyph::Landscape,
+            Symbol::Image,
             Some("Audio & Video"),
         ),
-        Sound => (Some(SETTINGS_ICONS[6]), [141, 90, 59], Glyph::Grid, None),
-        Appearance => (None, [117, 92, 175], Glyph::Face, Some("Personalization")),
-        Account => (
-            Some(SETTINGS_ICONS[7]),
-            [121, 76, 45],
-            Glyph::Face,
-            Some("System"),
-        ),
-        GlobalTexturePack => (Some(SETTINGS_ICONS[8]), [159, 108, 44], Glyph::Chest, None),
-        Shaders => (None, [193, 142, 62], Glyph::Landscape, None),
-        Mods => (None, [112, 76, 160], Glyph::Puzzle, None),
-        StorageManagement => (
-            Some(SETTINGS_ICONS[9]),
-            [141, 126, 73],
-            Glyph::Shelves,
-            None,
-        ),
-        Language => (Some(SETTINGS_ICONS[10]), [55, 110, 187], Glyph::Grid, None),
-        Creator => (Some(SETTINGS_ICONS[11]), [159, 105, 65], Glyph::Grid, None),
-        Server => (None, [65, 99, 216], Glyph::Grid, None),
+        Sound => (Some(SETTINGS_ICONS[6]), Symbol::Grid, None),
+        Appearance => (None, Symbol::Player, Some("Personalization")),
+        Account => (Some(SETTINGS_ICONS[7]), Symbol::Player, Some("System")),
+        GlobalTexturePack => (Some(SETTINGS_ICONS[8]), Symbol::Layers, None),
+        Shaders => (None, Symbol::Sun, None),
+        Mods => (None, Symbol::Grid, None),
+        StorageManagement => (Some(SETTINGS_ICONS[9]), Symbol::Storage, None),
+        Language => (Some(SETTINGS_ICONS[10]), Symbol::Grid, None),
+        Creator => (Some(SETTINGS_ICONS[11]), Symbol::Grid, None),
+        Server => (None, Symbol::Server, None),
         _ => panic!("visible settings section needs artwork"),
     };
     let definition = section.definition();
@@ -110,8 +68,7 @@ const fn tab(section: launcher::menu::settings_sections::SettingSection) -> Tab 
         },
         group,
         art,
-        fill: [fill[0], fill[1], fill[2], 255],
-        glyph,
+        symbol,
     }
 }
 
@@ -149,8 +106,12 @@ pub(super) fn draw(
     gamerpic: Option<IconRef>,
 ) -> Result<(), PaintError> {
     let panel = [b[0], b[1], b[2] - canvas.r(1.6), b[3]];
-    canvas.fill(panel, NEUTRAL80.fill)?;
-    canvas.frame(panel, EDGE, theme::BORDER)?;
+    canvas.shape(
+        panel,
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL80.fill,
+        theme::BORDER,
+    )?;
     let edge = canvas.r(EDGE);
     let viewport = [b[0] + edge, b[1] + edge, b[2] - edge, b[3]];
     let sidebar_focus = canvas.begin_focus_region(focus::SIDEBAR, b, None, false)?;
@@ -216,12 +177,6 @@ pub(super) fn draw(
         let row = [viewport[0], y, right, y + heights[index]];
         let motion = canvas.feedback(state, true, selected, Kind::Surface);
         row_background(canvas, row, motion)?;
-        if selected {
-            canvas.fill(
-                [row[0], row[1], row[0] + canvas.r(0.5), row[3]],
-                theme::SUCCESS_TINT,
-            )?;
-        }
         if state.focused {
             let overlap = canvas.r(if selected || state.hovered { 0.4 } else { EDGE });
             focused_outline = Some([row[0], row[1] - overlap, row[2], row[3] + overlap]);
@@ -259,7 +214,7 @@ pub(super) fn draw(
         y = row[3];
     }
     if let Some(bounds) = focused_outline {
-        canvas.frame(bounds, EDGE, theme::OUTLINE)?;
+        canvas.ring(bounds, theme::OUTLINE)?;
     }
     canvas.end_scroll(scroll, content)?;
     canvas.end_focus_region(sidebar_scroll_focus);
@@ -276,7 +231,6 @@ fn group_label(
     let bottom = top + canvas.r(GROUP_HEIGHT);
     let edge = canvas.r(EDGE);
     let pad = canvas.r(1.6);
-    canvas.fill([span[0], top, span[1], bottom - edge], theme::BORDER)?;
     canvas.text_line(
         &label.to_uppercase(),
         [
@@ -285,15 +239,7 @@ fn group_label(
         ],
         (span[1] - span[0] - pad * 2.0).max(1.0),
         theme::SECTION_HEADER,
-        TEXT,
-    )?;
-    canvas.fill(
-        [span[0], bottom - edge, span[1], bottom],
-        NEUTRAL80.specular[1],
-    )?;
-    canvas.fill(
-        [span[0], bottom, span[1], bottom + edge],
-        NEUTRAL80.specular[0],
+        theme::TEXT_DIMMEST,
     )?;
     Ok(bottom + edge)
 }
@@ -306,109 +252,6 @@ fn icon(canvas: &mut Canvas<'_>, tab: &Tab, at: [f32; 2]) -> Result<(), PaintErr
     {
         return Ok(());
     }
-    let pixel = side / 16.0;
-    let mut block = |x: f32, y: f32, w: f32, h: f32, color| {
-        canvas.fill(
-            [
-                at[0] + x * pixel,
-                at[1] + y * pixel,
-                at[0] + (x + w) * pixel,
-                at[1] + (y + h) * pixel,
-            ],
-            color,
-        )
-    };
-    block(0.0, 0.0, 16.0, 16.0, theme::BORDER)?;
-    block(1.0, 1.0, 14.0, 14.0, tab.fill)?;
-    match tab.glyph {
-        Glyph::Person => {
-            block(5.0, 2.0, 6.0, 5.0, TEXT)?;
-            block(3.0, 8.0, 10.0, 2.0, TEXT)?;
-            block(7.0, 8.0, 2.0, 6.0, TEXT)?;
-            block(4.0, 11.0, 2.0, 3.0, TEXT)?;
-            block(10.0, 11.0, 2.0, 3.0, TEXT)?;
-        }
-        Glyph::Mouse => {
-            block(5.0, 2.0, 6.0, 12.0, theme::BORDER)?;
-            block(6.0, 3.0, 4.0, 8.0, [208, 209, 212, 255])?;
-            block(7.0, 3.0, 2.0, 3.0, tab.fill)?;
-        }
-        Glyph::Gamepad => {
-            block(3.0, 4.0, 10.0, 8.0, theme::BORDER)?;
-            block(4.0, 5.0, 8.0, 6.0, [178, 175, 160, 255])?;
-            block(5.0, 6.0, 1.0, 3.0, theme::BORDER)?;
-            block(4.0, 7.0, 3.0, 1.0, theme::BORDER)?;
-            block(10.0, 6.0, 1.0, 1.0, theme::BORDER)?;
-            block(11.0, 8.0, 1.0, 1.0, theme::BORDER)?;
-        }
-        Glyph::Landscape => {
-            block(2.0, 2.0, 12.0, 11.0, [99, 169, 218, 255])?;
-            block(3.0, 3.0, 4.0, 4.0, [255, 230, 122, 255])?;
-            block(3.0, 10.0, 10.0, 3.0, [97, 141, 64, 255])?;
-            block(7.0, 7.0, 3.0, 5.0, [97, 141, 64, 255])?;
-        }
-        Glyph::Face => {
-            block(3.0, 2.0, 10.0, 5.0, [64, 44, 35, 255])?;
-            block(3.0, 7.0, 10.0, 7.0, [178, 129, 94, 255])?;
-            block(4.0, 8.0, 3.0, 2.0, TEXT)?;
-            block(9.0, 8.0, 3.0, 2.0, TEXT)?;
-            block(5.0, 8.0, 1.0, 2.0, [63, 90, 174, 255])?;
-            block(10.0, 8.0, 1.0, 2.0, [63, 90, 174, 255])?;
-            block(5.0, 12.0, 6.0, 2.0, [74, 45, 30, 255])?;
-        }
-        Glyph::Chest => {
-            block(2.0, 7.0, 12.0, 2.0, theme::BORDER)?;
-            block(7.0, 6.0, 2.0, 5.0, [216, 208, 177, 255])?;
-        }
-        Glyph::Shelves => {
-            for row in [3.0, 7.0, 11.0] {
-                block(2.0, row, 12.0, 2.0, [185, 166, 98, 255])?;
-            }
-        }
-        Glyph::Puzzle => {
-            block(3.0, 5.0, 8.0, 8.0, TEXT)?;
-            block(6.0, 3.0, 2.0, 2.0, TEXT)?;
-            block(11.0, 8.0, 2.0, 2.0, TEXT)?;
-        }
-        Glyph::Chat => {
-            block(2.0, 3.0, 12.0, 7.0, theme::BORDER)?;
-            block(3.0, 4.0, 10.0, 5.0, [230, 230, 230, 255])?;
-            block(4.0, 10.0, 4.0, 2.0, theme::BORDER)?;
-            block(4.0, 10.0, 2.0, 1.0, [230, 230, 230, 255])?;
-        }
-        Glyph::Discord => {
-            block(3.0, 4.0, 10.0, 9.0, TEXT)?;
-            block(2.0, 6.0, 2.0, 5.0, TEXT)?;
-            block(4.0, 3.0, 2.0, 2.0, TEXT)?;
-            block(10.0, 3.0, 2.0, 2.0, TEXT)?;
-            block(5.0, 7.0, 2.0, 2.0, tab.fill)?;
-            block(9.0, 7.0, 2.0, 2.0, tab.fill)?;
-            block(4.0, 13.0, 2.0, 1.0, TEXT)?;
-            block(10.0, 13.0, 2.0, 1.0, TEXT)?;
-        }
-        Glyph::Download => {
-            block(7.0, 2.0, 2.0, 7.0, TEXT)?;
-            block(4.0, 6.0, 2.0, 2.0, TEXT)?;
-            block(10.0, 6.0, 2.0, 2.0, TEXT)?;
-            block(6.0, 8.0, 4.0, 2.0, TEXT)?;
-            block(7.0, 10.0, 2.0, 1.0, TEXT)?;
-            block(3.0, 10.0, 2.0, 2.0, TEXT)?;
-            block(11.0, 10.0, 2.0, 2.0, TEXT)?;
-            block(3.0, 12.0, 10.0, 2.0, TEXT)?;
-        }
-        Glyph::Grid => {
-            for row in 0..3 {
-                for column in 0..3 {
-                    block(
-                        3.0 + column as f32 * 4.0,
-                        3.0 + row as f32 * 4.0,
-                        2.0,
-                        2.0,
-                        theme::BORDER,
-                    )?;
-                }
-            }
-        }
-    }
-    Ok(())
+    let middle = [at[0] + side * 0.5, at[1] + side * 0.5];
+    canvas.symbol(tab.symbol, middle, tab.symbol.side(b), TEXT)
 }

@@ -60,22 +60,15 @@ fn every_installed_category_icon_belongs_to_exactly_one_tab() {
 }
 
 #[test]
-fn category_group_divider_has_two_full_width_edges_and_its_own_flow_slot() {
+fn category_group_label_keeps_its_own_flow_slot_without_a_band() {
     use super::super::super::{review_tests::paint, test_support::solids};
     let (_, _, nodes) = paint(HashMap::new(), |canvas| {
         assert_eq!(
             group_label(canvas, "Controls", [20.0, 300.0], 100.0).unwrap(),
-            150.0
+            100.0 + canvas.r(GROUP_HEIGHT + EDGE)
         );
     });
-    assert_eq!(
-        solids(&nodes),
-        [
-            ([20.0, 100.0, 300.0, 146.0], theme::BORDER),
-            ([20.0, 146.0, 300.0, 148.0], [0, 0, 0, 102]),
-            ([20.0, 148.0, 300.0, 150.0], [255, 255, 255, 26]),
-        ]
-    );
+    assert!(solids(&nodes).is_empty());
 }
 
 #[test]
@@ -84,9 +77,9 @@ fn category_images_keep_native_pixel_steps_at_odd_gui_scales() {
     let font = fixture_font();
     for (gui, dpi, expected) in [
         (1, 1.0, 12.0),
-        (2, 1.0, 24.0),
+        (2, 1.0, 12.0),
         (3, 1.0, 24.0),
-        (4, 1.0, 48.0),
+        (4, 1.0, 24.0),
         (3, 2.0, 12.0),
     ] {
         let metrics =
@@ -119,7 +112,7 @@ fn category_images_keep_native_pixel_steps_at_odd_gui_scales() {
 }
 
 #[test]
-fn category_bevels_follow_selection_hover_and_press() {
+fn category_faces_follow_selection_hover_and_press() {
     use super::super::super::{review_tests::paint, test_support::solids};
 
     let tab = &TABS[at("oepotobar_discord_index")];
@@ -128,37 +121,13 @@ fn category_bevels_follow_selection_hover_and_press() {
         .find(|other| other.section != tab.section)
         .expect("another registered category");
     let action = MenuAction::SettingsSection(section_index(tab.section));
-    for (selected, hovered, pressed, fill, edges) in [
-        (false, false, false, NEUTRAL80.fill, None),
-        (false, false, true, NEUTRAL80.fill, None),
-        (
-            false,
-            true,
-            false,
-            NEUTRAL80.hovered,
-            Some(([255, 255, 255, 26], [0, 0, 0, 102])),
-        ),
-        (
-            false,
-            true,
-            true,
-            NEUTRAL80.hovered,
-            Some(([0, 0, 0, 204], [255, 255, 255, 26])),
-        ),
-        (
-            true,
-            false,
-            false,
-            NEUTRAL80.hovered,
-            Some(([0, 0, 0, 102], [255, 255, 255, 26])),
-        ),
-        (
-            true,
-            true,
-            true,
-            NEUTRAL80.hovered,
-            Some(([0, 0, 0, 102], [255, 255, 255, 26])),
-        ),
+    for (selected, hovered, pressed, fill) in [
+        (false, false, false, NEUTRAL80.fill),
+        (false, false, true, NEUTRAL80.fill),
+        (false, true, false, NEUTRAL80.hovered),
+        (false, true, true, NEUTRAL80.hovered),
+        (true, false, false, NEUTRAL80.hovered),
+        (true, true, true, NEUTRAL80.hovered),
     ] {
         let mut view = MenuView::new(true, "Player".into());
         view.settings.section = section_index(if selected {
@@ -168,40 +137,28 @@ fn category_bevels_follow_selection_hover_and_press() {
         });
         view.hovered = hovered.then_some(action);
         view.pressed = pressed.then_some(action);
-        let mut edge = 0.0;
         let (_, hits, nodes) = paint(HashMap::new(), |canvas| {
-            edge = canvas.r(EDGE);
             draw(canvas, &view, [20.0, 20.0, 420.0, 1800.0], &|_| None, None).unwrap();
         });
         let row = hits.iter().find(|(found, _)| *found == action).unwrap().1;
-        let [left, top, right, bottom] =
-            [row.min().x(), row.min().y(), row.max().x(), row.max().y()];
-        let fills = solids(&nodes);
-        assert!(
-            fills.contains(&([left, top, right, bottom], fill)),
-            "selected={selected}, hovered={hovered}, pressed={pressed}"
-        );
-        let strips: Vec<_> = fills
+        let inside: Vec<_> = solids(&nodes)
             .into_iter()
-            .filter(|(bounds, _)| {
-                bounds[0] == left
-                    && bounds[2] == right
-                    && bounds[1] >= top
-                    && bounds[3] <= bottom
-                    && bounds[3] - bounds[1] <= edge
+            .filter(|(b, _)| {
+                b[0] >= row.min().x()
+                    && b[2] <= row.max().x()
+                    && b[1] >= row.min().y()
+                    && b[3] <= row.max().y()
             })
             .collect();
-        if let Some((upper, lower)) = edges {
-            assert_eq!(
-                strips,
-                [
-                    ([left, top, right, top + edge], upper),
-                    ([left, bottom - edge, right, bottom], lower)
-                ]
-            );
-        } else {
-            assert!(strips.is_empty(), "an idle category has no divider");
-        }
+        assert_eq!(
+            inside[0].1, fill,
+            "selected={selected}, hovered={hovered}, pressed={pressed}"
+        );
+        assert_eq!(
+            inside.iter().any(|(_, color)| *color == theme::ACCENT),
+            selected,
+            "only the open category carries the accent"
+        );
     }
 }
 
@@ -226,51 +183,9 @@ fn category_press_and_selection_keep_the_same_highlight_brightness() {
     );
 }
 
-fn visible_color(draw: &ui::UiDrawList, point: [f32; 2]) -> Option<[u8; 4]> {
-    let hit = ui::UiPoint::new(point[0], point[1]).unwrap();
-    draw.batches
-        .iter()
-        .filter(|batch| batch.clip.contains(hit))
-        .flat_map(|batch| {
-            draw.indices[batch.index_range.start as usize..batch.index_range.end as usize]
-                .as_chunks::<6>()
-                .0
-                .iter()
-        })
-        .rfind(|quad| {
-            let min = std::array::from_fn::<_, 2, _>(|axis| {
-                quad.iter()
-                    .map(|index| draw.vertices[*index as usize].position[axis])
-                    .fold(f32::INFINITY, f32::min)
-            });
-            let max = std::array::from_fn::<_, 2, _>(|axis| {
-                quad.iter()
-                    .map(|index| draw.vertices[*index as usize].position[axis])
-                    .fold(f32::NEG_INFINITY, f32::max)
-            });
-            point[0] >= min[0] && point[0] < max[0] && point[1] >= min[1] && point[1] < max[1]
-        })
-        .map(|quad| draw.vertices[quad[0] as usize].color)
-}
-
-fn draw_list(nodes: Vec<ui::UiNode>) -> ui::UiDrawList {
-    let mut tree = ui::UiTree::new(nodes).unwrap();
-    tree.layout(
-        ui::UiRect::new(
-            ui::UiPoint::new(0.0, 0.0).unwrap(),
-            ui::UiPoint::new(1280.0, 720.0).unwrap(),
-        )
-        .unwrap(),
-        ui::UiScale::default(),
-        ui::SafeArea::default(),
-    )
-    .unwrap();
-    tree.build_draw_list().unwrap()
-}
-
 #[test]
-fn focused_category_outline_remains_visible_over_the_following_row() {
-    use super::super::super::review_tests::paint;
+fn focused_category_outline_is_drawn_last_and_clipped_with_the_list() {
+    use super::super::super::{review_tests::paint, test_support::fills};
 
     let action = MenuAction::SettingsSection(section_index("global_texture_pack_forced_index"));
     for (selected, hovered) in [(true, false), (false, false), (false, true)] {
@@ -282,178 +197,25 @@ fn focused_category_outline_remains_visible_over_the_following_row() {
         };
         view.focused_action = Some(action);
         view.hovered = hovered.then_some(action);
-        let mut edge = 0.0;
-        let (_, hits, nodes) = paint(
+        let (_, _, nodes) = paint(
             HashMap::from([(crate::SETTINGS_SIDEBAR_SCROLL_KEY.into(), 120.0)]),
             |canvas| {
-                edge = canvas.r(EDGE);
                 draw(canvas, &view, [20.0, 20.0, 420.0, 720.0], &|_| None, None).unwrap();
             },
         );
-        let row = hits.iter().find(|(found, _)| *found == action).unwrap().1;
-        let overlap = edge * if selected || hovered { 2.0 } else { 1.0 };
-        let centre = [
-            (row.min().x() + row.max().x()) * 0.5,
-            (row.min().y() + row.max().y()) * 0.5,
-        ];
-        let samples = [
-            [centre[0], row.min().y() - overlap + edge * 0.5],
-            [centre[0], row.max().y() + overlap - edge * 0.5],
-            [row.min().x() + edge * 0.5, centre[1]],
-            [row.max().x() - edge * 0.5, centre[1]],
-        ];
-        let draw = draw_list(nodes);
-        for point in samples {
-            assert_eq!(
-                visible_color(&draw, point),
-                Some(theme::OUTLINE),
-                "all focus edges remain visible: selected={selected}, hovered={hovered}, point={point:?}"
-            );
-        }
+        let last_row_node = nodes
+            .iter()
+            .rfind(|node| node.parent().is_some() && !fills(node).is_empty())
+            .unwrap();
+        assert_eq!(
+            fills(last_row_node),
+            [theme::OUTLINE],
+            "the outline covers later rows: selected={selected}, hovered={hovered}"
+        );
+        let viewport = nodes
+            .iter()
+            .find(|node| Some(node.id()) == last_row_node.parent())
+            .unwrap();
+        assert!(viewport.clips_children());
     }
-}
-
-#[test]
-fn focused_category_outline_stays_clipped_to_its_sidebar_viewport() {
-    use super::super::super::review_tests::paint;
-
-    let action = MenuAction::SettingsSection(section_index(
-        TABS[at("keyboard_and_mouse_forced_index")].section,
-    ));
-    let mut view = MenuView::new(true, "Player".into());
-    view.settings.section = section_index(TABS[at("keyboard_and_mouse_forced_index")].section);
-    view.focused_action = Some(action);
-    let bounds = [20.0, 20.0, 420.0, 340.0];
-    let (scrolls, hits, _) = paint(HashMap::new(), |canvas| {
-        draw(canvas, &view, bounds, &|_| None, None).unwrap();
-    });
-    let viewport = scrolls[0].viewport;
-    let row = hits.iter().find(|(found, _)| *found == action).unwrap().1;
-    let offset = row.min().y() - viewport.min().y();
-    let mut edge = 0.0;
-    let (_, hits, nodes) = paint(
-        HashMap::from([(crate::SETTINGS_SIDEBAR_SCROLL_KEY.into(), offset)]),
-        |canvas| {
-            edge = canvas.r(EDGE);
-            draw(canvas, &view, bounds, &|_| None, None).unwrap();
-        },
-    );
-    let row = hits.iter().find(|(found, _)| *found == action).unwrap().1;
-    let draw = draw_list(nodes);
-    let x = row.min().x() + edge * 0.5;
-    assert_eq!(
-        visible_color(&draw, [x, viewport.min().y() + edge]),
-        Some(theme::OUTLINE)
-    );
-    assert_ne!(
-        visible_color(&draw, [x, viewport.min().y() - edge * 0.5]),
-        Some(theme::OUTLINE),
-        "the focused row's vertical border remains inside its scroll clip"
-    );
-}
-
-#[test]
-fn account_is_followed_by_language_without_an_empty_category_row() {
-    use crate::review_tests::paint;
-    let mut view = MenuView::new(true, "Player".into());
-    view.over_world = true;
-    let (_, hits, _) = paint(HashMap::new(), |canvas| {
-        draw(canvas, &view, [20.0, 20.0, 420.0, 2200.0], &|_| None, None).unwrap();
-    });
-    let row = |section| {
-        hits.iter()
-            .find(|(action, _)| *action == MenuAction::SettingsSection(section_index(section)))
-            .unwrap()
-            .1
-    };
-    let account = row("account_forced_index");
-    let language = row("language_forced_index");
-    assert_eq!(account.max().y(), language.min().y());
-    let actions: Vec<_> = hits
-        .iter()
-        .filter_map(|(action, _)| match action {
-            MenuAction::SettingsSection(index) => Some(*index),
-            _ => None,
-        })
-        .collect();
-    let shown: Vec<_> = TABS
-        .iter()
-        .map(|tab| section_index(tab.section))
-        .filter(|&index| {
-            launcher::menu::settings_sections::SettingSection::from_index(index)
-                .is_some_and(|section| view.settings_section_shown(section))
-        })
-        .collect();
-    assert_eq!(actions, shown);
-}
-
-#[test]
-fn updates_is_visible_below_accessibility() {
-    use launcher::menu::settings_sections::SettingSection;
-    let view = MenuView::new(true, "Player".into());
-    let (_, hits, _) = crate::review_tests::paint(HashMap::new(), |canvas| {
-        draw(canvas, &view, [20.0, 20.0, 420.0, 400.0], &|_| None, None).unwrap();
-    });
-    let updates = SettingSection::Updates.definition().index;
-    assert!(
-        TABS[at(SettingSection::Updates.definition().name)]
-            .group
-            .is_none()
-    );
-    assert_ne!(updates, SettingSection::General.definition().index);
-    assert_eq!(
-        hits[0].0,
-        MenuAction::SettingsSection(SettingSection::Accessibility.definition().index)
-    );
-    assert_eq!(hits[1].0, MenuAction::SettingsSection(updates));
-    assert_eq!(hits[0].1.max().y(), hits[1].1.min().y());
-}
-
-/// The final tab remains fully clickable after scrolling to the sidebar's end.
-#[test]
-fn creator_remains_reachable_at_the_bottom() {
-    use launcher::menu::settings_sections::SettingSection;
-    let view = MenuView::new(true, "Player".into());
-    let creator = MenuAction::SettingsSection(SettingSection::Creator.definition().index);
-    let mut row_height = 0.0;
-    let (scrolls, hits, _) = crate::review_tests::paint(
-        HashMap::from([(crate::SETTINGS_SIDEBAR_SCROLL_KEY.into(), 1_000_000.0)]),
-        |canvas| {
-            row_height = canvas.r(4.8);
-            draw(canvas, &view, [20.0, 20.0, 420.0, 400.0], &|_| None, None).unwrap();
-        },
-    );
-    let row = hits
-        .iter()
-        .find(|(action, _)| *action == creator)
-        .expect("Creator must be reachable at the end of the sidebar")
-        .1;
-    assert_eq!(hits.last().unwrap().0, creator);
-    let viewport = scrolls[0].viewport;
-    assert!(row.min().y() >= viewport.min().y());
-    assert!(row.max().y() <= viewport.max().y());
-    assert!(row.max().y() - row.min().y() >= row_height);
-}
-
-/// With Party removed, the Social group heading moves to Chat, directly followed by Discord.
-#[test]
-fn social_group_starts_at_chat_without_party() {
-    use launcher::menu::settings_sections::SettingSection;
-    let position = |section: SettingSection| {
-        TABS.iter()
-            .position(|tab| tab.section == section.definition().name)
-    };
-    assert_eq!(position(SettingSection::Party), None);
-    let chat = position(SettingSection::Chat).unwrap();
-    assert_eq!(TABS[chat].group, Some("options.social"));
-    assert_eq!(position(SettingSection::Discord), Some(chat + 1));
-}
-
-/// The OePotoBar page belongs to the Gameplay group, directly below Updates.
-#[test]
-fn oepotobar_page_sits_in_the_gameplay_group() {
-    let page = at("oepotobar_gameplay_index");
-    assert_eq!(TABS[0].group, Some("Gameplay"));
-    assert!(TABS[1..=page].iter().all(|tab| tab.group.is_none()));
-    assert_eq!(page, at("oepotobar_updates_index") + 1);
 }

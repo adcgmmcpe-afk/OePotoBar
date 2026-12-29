@@ -31,6 +31,7 @@ pub(in crate::modding) fn refresh_presentation(world: &mut World) {
             let hidden = runtime.hosts.hidden_hud_elements();
             let mod_ui = presentation.mod_ui_mut();
             changed |= mod_ui.set_hud_surfaces(runtime.hud_surfaces());
+            changed |= mod_ui.set_hud_images(runtime.hud_images());
             changed |= mod_ui.set_hidden_hud_elements(hidden);
             changed |= mod_ui.set_gui_scale(runtime.hosts.gui_scale());
             changed |= presentation.set_mod_presentation(runtime.hosts.merged_presentation());
@@ -81,6 +82,7 @@ pub(super) fn clear_presentation(world: &mut World) {
         presentation
             .mod_ui_mut()
             .set_hud_surfaces(std::iter::empty());
+        presentation.mod_ui_mut().set_hud_images(std::iter::empty());
         presentation
             .mod_ui_mut()
             .set_hidden_hud_elements(Default::default());

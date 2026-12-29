@@ -1,6 +1,7 @@
 //! CPU composition of the launcher's panorama beneath transparent screen paint.
 
 use assets::RuntimeUiAssets;
+use render_api::UiBackdropPaint;
 use render_model::panorama::{
     PanoramaFaces, PanoramaView, launcher_faces, launcher_view, overlay_tint,
 };
@@ -12,6 +13,7 @@ pub(super) fn composite(
     pixels: &mut [u8],
     size: [u32; 2],
     assets: &RuntimeUiAssets,
+    backdrop: Option<UiBackdropPaint>,
 ) -> Result<(), Error> {
     let faces = launcher_faces(assets)
         .ok_or_else(|| Error::Missing("title panorama faces; make assets".into()))?;
@@ -20,7 +22,25 @@ pub(super) fn composite(
         size[0] as f32 / size[1] as f32,
         overlay_tint(assets),
     );
-    blend(pixels, size, &faces, view);
+    let Some(paint) = backdrop else {
+        blend(pixels, size, &faces, view);
+        return Ok(());
+    };
+    // The renderer blurs the scene before any UI covers it.
+    let mut scene = vec![0; pixels.len()];
+    blend(&mut scene, size, &faces, view);
+    let scene = image::RgbaImage::from_raw(size[0], size[1], scene)
+        .ok_or_else(|| Error::Invalid("panorama size".into()))?;
+    let scene = image::imageops::fast_blur(&scene, paint.blur.max(0.1));
+    for (pixel, under) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(scene.pixels()) {
+        let alpha = f32::from(pixel[3]) / 255.0;
+        for channel in 0..3 {
+            let under = f32::from(under[channel]) * paint.brightness;
+            pixel[channel] =
+                (f32::from(pixel[channel]) * alpha + under * (1.0 - alpha)).round() as u8;
+        }
+        pixel[3] = 255;
+    }
     Ok(())
 }
 

@@ -83,9 +83,19 @@ impl Instance {
         }
     }
 
+    /// Whether a frame callback may never wait for a later frame.
+    pub(crate) fn runs_whole_frames(&self) -> bool {
+        self.whole_frames || self.exports.requires_synchronous_frames()
+    }
+
+    /// Exempts this guest from time slices, so none of its input edges or requests expire.
+    pub(crate) fn run_whole_frames(&mut self) {
+        self.whole_frames = true;
+    }
+
     /// Keeps stores with immediate decision exports available to native event delivery.
     pub(super) fn can_suspend(&self) -> bool {
-        !self.exports.requires_synchronous_frames()
+        !self.runs_whole_frames()
             && self
                 .callback_budget
                 .as_ref()

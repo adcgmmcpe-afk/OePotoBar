@@ -62,7 +62,13 @@ fn retained_menu_publishes_requested_original_image_pixels() {
     };
     build(&mut presentation, 0);
     build(&mut presentation, 1000);
-    presentation.title_icon(&presentation.menu.menu_artwork.refs);
+    presentation
+        .engine
+        .as_deref()
+        .unwrap()
+        .textures
+        .lock()
+        .require([TITLE_KEY]);
     test_time::eventually(
         "requested image publishes while the launcher menu stays unchanged",
         || {

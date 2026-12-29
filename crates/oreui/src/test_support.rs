@@ -12,7 +12,8 @@ use crate::images::{
     OreUiImages, OreUiPage, OreUiSprite, SETTINGS_ICON_HIGHLIGHT_IMAGE, SETTINGS_ICONS,
 };
 
-/// Every solid fill as window bounds and colour, in draw order.
+/// Every fill as window bounds and colour, in draw order. A rounded shape reports its border
+/// colour and then its fill colour, each over the whole shape, leaving out invisible ones.
 pub fn solids(nodes: &[UiNode]) -> Vec<([f32; 4], [u8; 4])> {
     let origin = |mut id: Option<ui::UiNodeId>| {
         let mut at = [0.0, 0.0];
@@ -25,14 +26,42 @@ pub fn solids(nodes: &[UiNode]) -> Vec<([f32; 4], [u8; 4])> {
     };
     nodes
         .iter()
-        .filter_map(|node| match node.visual() {
-            ui::UiVisual::Solid { color, .. } => {
-                let [x, y] = origin(node.parent());
-                let (min, max) = (node.bounds().min(), node.bounds().max());
-                Some(([min.x() + x, min.y() + y, max.x() + x, max.y() + y], *color))
+        .flat_map(|node| {
+            let colors = fills(node);
+            if colors.is_empty() {
+                return Vec::new();
             }
-            _ => None,
+            let [x, y] = origin(node.parent());
+            let (min, max) = (node.bounds().min(), node.bounds().max());
+            let bounds = [min.x() + x, min.y() + y, max.x() + x, max.y() + y];
+            colors.into_iter().map(|color| (bounds, color)).collect()
         })
+        .collect()
+}
+
+/// The colours `node` fills with, border first.
+pub fn fills(node: &UiNode) -> Vec<[u8; 4]> {
+    match node.visual() {
+        ui::UiVisual::Solid { color, .. } => vec![*color],
+        ui::UiVisual::Mesh(mesh) => rounded_colors(mesh),
+        _ => Vec::new(),
+    }
+}
+
+/// The visible border and fill colours of a rounded shape, or the one colour of a symbol.
+fn rounded_colors(mesh: &ui::UiMesh) -> Vec<[u8; 4]> {
+    let Some(vertex) = mesh.vertices().first() else {
+        return Vec::new();
+    };
+    if vertex.style_flags & render_api::UI_STYLE_COVERAGE_PAINT == 0 {
+        // Its outer edge fades out, so the solid inside names the colour.
+        let color = mesh.vertices().iter().map(|vertex| vertex.color);
+        return color.max_by_key(|color| color[3]).into_iter().collect();
+    }
+    let paint = render_api::UiCoveragePaint::from_vertex_colors(vertex.color, vertex.overlay_color);
+    [paint.border, paint.fill[0]]
+        .into_iter()
+        .filter(|color| color[3] > 0)
         .collect()
 }
 

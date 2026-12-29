@@ -4,6 +4,7 @@ use client_ui::test_support::mini_engine_presentation;
 use mod_ui::PanelUiOwner;
 
 mod capture_tests;
+mod menu_tests;
 mod native_fields;
 mod touch_tests;
 

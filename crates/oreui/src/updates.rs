@@ -1,8 +1,8 @@
 //! A compact corner card keeps the update action outside the Play menu.
 use super::{
     paint::{Bounds, Canvas},
-    theme::{CAPTION, EDGE, NEUTRAL80, PRIMARY_ROLE, TEXT_DIMMER},
-    widgets::{self, Variant},
+    plate::{Button, DIM, LABEL},
+    vector_icons::Symbol,
 };
 use launcher::menu::{MenuAction, MenuView};
 use ui_engine::engine::screen::PaintError;
@@ -25,16 +25,11 @@ fn scale(rem: f32, size: [f32; 2]) -> f32 {
         .min(1.0)
 }
 
-/// Leaves room above the logo when a narrow viewport puts the card over it.
-pub(super) fn header_height(rem: f32, size: [f32; 2], logo_width: f32) -> f32 {
-    let fitted_rem = rem * scale(rem, size);
-    let card_left = size[0] - fitted_rem * (WIDTH + MARGIN);
-    let logo_right = (size[0] + logo_width) * 0.5;
-    if card_left >= logo_right {
-        0.0
-    } else {
-        fitted_rem * (MARGIN + HEIGHT + 0.8)
-    }
+/// The update card's place in the right corner, `top` logical pixels down.
+pub(super) fn card_bounds(rem: f32, size: [f32; 2], top: f32) -> Bounds {
+    let rem = rem * scale(rem, size);
+    let right = size[0] - rem * MARGIN;
+    [right - rem * WIDTH, top, right, top + rem * HEIGHT]
 }
 
 /// Shows one app or mod update notice with an explicit action in the home corner.
@@ -42,20 +37,21 @@ pub(super) fn notice(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
     size: [f32; 2],
+    top: f32,
 ) -> Result<(), PaintError> {
     let (status, label, action) = if view.updates.manual_pending {
         (
-            format!("Close other {} windows", launcher::PRODUCT_NAME),
-            "Install pending",
+            format!("Ferme les autres fenêtres {}", launcher::PRODUCT_NAME),
+            "Installation en attente",
             None,
         )
     } else if let Some(ready) = &view.updates.ready {
         let status = if ready.switching {
-            "Switch ready"
+            "Changement prêt"
         } else if ready.protocol_required {
-            "Update required"
+            "Mise à jour obligatoire"
         } else {
-            "Update available"
+            "Mise à jour disponible"
         };
         (
             format!(
@@ -66,7 +62,13 @@ pub(super) fn notice(
                     .map_or("Release", |channel| channel.title()),
                 ready.release.version
             ),
-            ready.action_label(),
+            if !ready.writable {
+                "Ouvrir l'installateur"
+            } else if ready.switching {
+                "Redémarrer et changer"
+            } else {
+                "Redémarrer et installer"
+            },
             Some(MenuAction::Update(ready.action())),
         )
     } else {
@@ -81,44 +83,43 @@ pub(super) fn notice(
                 .installed
                 .iter()
                 .find(|item| item.id == update.id)
-                .map(|item| format!("Mod update · {}", item.name()))
-                .unwrap_or_else(|| "Mod update available".into()),
-            count => format!("Mod updates available · {count}"),
+                .map(|item| format!("Mise à jour du mod · {}", item.name()))
+                .unwrap_or_else(|| "Mise à jour de mod disponible".into()),
+            count => format!("Mises à jour de mods · {count}"),
         };
         (
             title,
-            "View mod updates",
+            "Voir les mises à jour",
             Some(MenuAction::Mods(launcher::mods::Action::ViewUpdates)),
         )
     };
     if view.over_world {
         return Ok(());
     }
-    canvas.with_scale(scale(canvas.rem, size), |canvas| {
-        let right = size[0] - canvas.r(MARGIN);
-        let top = canvas.r(MARGIN);
-        let bounds: Bounds = [right - canvas.r(WIDTH), top, right, top + canvas.r(HEIGHT)];
-        let surface = canvas.role(NEUTRAL80);
-        canvas.fill(bounds, surface.pressed)?;
-        canvas.frame(bounds, EDGE, surface.border)?;
-        canvas.fill(
-            [bounds[0], top, bounds[0] + canvas.r(0.4), bounds[3]],
-            PRIMARY_ROLE.fill,
-        )?;
-        let pad = canvas.r(1.2);
-        let x = bounds[0] + pad;
-        let right = right - pad;
-        canvas.text_line(&status, [x, top + pad], right - x, CAPTION, TEXT_DIMMER)?;
-        let bottom = bounds[3] - pad;
-        widgets::button(
-            canvas,
-            view,
-            [x, bottom - canvas.r(4.4), right, bottom],
-            Variant::Secondary,
+    let bounds = card_bounds(canvas.rem, size, top);
+    // The card's height is 96 design pixels at its own scale.
+    let u = (bounds[3] - bounds[1]) / 96.0;
+    canvas.dark_box(bounds, u)?;
+    let pad = 12.0 * u;
+    let [x, right] = [bounds[0] + pad, bounds[2] - pad];
+    let natural = canvas.plain_width(&status, 14.0 * u, false)?;
+    let text = 14.0 * u * ((right - x) / natural.max(1.0)).min(1.0);
+    canvas.plain_text(&status, [x, top + 22.0 * u], text, false, DIM)?;
+    let button = [x, bounds[3] - pad - 42.0 * u, right, bounds[3] - pad];
+    let Some(action) = action else {
+        return canvas.plain_text(
             label,
-            action,
-        )
-    })
+            [x, (button[1] + button[3]) * 0.5],
+            LABEL * u,
+            true,
+            DIM,
+        );
+    };
+    let button_label = Button {
+        symbol: None,
+        ..Button::new(label, Symbol::Down, action)
+    };
+    canvas.plate_button(view, button, button_label, u)
 }
 
 #[cfg(test)]
@@ -136,7 +137,7 @@ mod tests {
             view.updates.manual_pending = true;
             assert!(available(&view));
             let (_, hits, _) = paint(HashMap::new(), |canvas| {
-                notice(canvas, &view, size).unwrap();
+                notice(canvas, &view, size, 0.0).unwrap();
             });
             assert!(hits.is_empty());
         }
@@ -159,7 +160,7 @@ mod tests {
                         protocol_required: required,
                     });
                     let (_, hits, nodes) = paint(HashMap::new(), |canvas| {
-                        notice(canvas, &view, size).unwrap();
+                        notice(canvas, &view, size, 0.0).unwrap();
                     });
                     assert_eq!(hits.len(), 1);
                     assert_eq!(
@@ -186,7 +187,7 @@ mod tests {
                             _ => None,
                         })
                         .collect();
-                    assert_eq!(text.replace(' ', "").matches("Update").count(), 1);
+                    assert_eq!(text.replace(' ', "").matches("Miseàjour").count(), 1);
                     assert!(!text.contains("Later"));
                 }
             }
@@ -208,7 +209,7 @@ mod tests {
             protocol_required: true,
         });
         let (_, hits, _) = paint(HashMap::new(), |canvas| {
-            notice(canvas, &view, [1280.0, 720.0]).unwrap();
+            notice(canvas, &view, [1280.0, 720.0], 0.0).unwrap();
         });
         assert!(hits.is_empty());
     }
@@ -231,7 +232,7 @@ mod tests {
         });
         assert!(!available(&view));
         let (_, hits, _) = paint(HashMap::new(), |canvas| {
-            notice(canvas, &view, [1280.0, 720.0]).unwrap()
+            notice(canvas, &view, [1280.0, 720.0], 0.0).unwrap()
         });
         assert!(hits.is_empty());
     }
@@ -260,7 +261,7 @@ mod tests {
                     metadata: Default::default(),
                 });
             let (_, hits, _) = paint(HashMap::new(), |canvas| {
-                notice(canvas, &view, size).unwrap();
+                notice(canvas, &view, size, 0.0).unwrap();
             });
             assert_eq!(hits.len(), 1);
             assert_eq!(hits[0].0, MenuAction::Mods(ModAction::ViewUpdates));
@@ -278,13 +279,13 @@ mod tests {
                 protocol_required: false,
             });
             let (_, hits, _) = paint(HashMap::new(), |canvas| {
-                notice(canvas, &view, size).unwrap();
+                notice(canvas, &view, size, 0.0).unwrap();
             });
             assert_eq!(hits.len(), 1);
             assert_eq!(hits[0].0, MenuAction::Update(Action::Restart));
             view.over_world = true;
             let (_, hits, _) = paint(HashMap::new(), |canvas| {
-                notice(canvas, &view, size).unwrap();
+                notice(canvas, &view, size, 0.0).unwrap();
             });
             assert!(hits.is_empty());
         }

@@ -237,6 +237,18 @@ impl ModHost {
             .and_then(settings::SettingsWriter::take_error)
     }
 
+    /// Runs each frame callback to its end instead of in time slices. A sliced callback can miss
+    /// key presses and lose a panel it opens, which the game's own modules cannot accept; the
+    /// frame fuel limit still bounds them.
+    pub fn run_whole_frames(&mut self) {
+        self.instance.run_whole_frames();
+    }
+
+    /// Whether frame callbacks always run to their end.
+    pub fn runs_whole_frames(&self) -> bool {
+        self.instance.runs_whole_frames()
+    }
+
     /// Whether this mod retains authority and can resume callbacks.
     pub fn is_active(&self) -> bool {
         self.instance.is_active()

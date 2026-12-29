@@ -9,8 +9,8 @@ use super::super::paint::{Bounds, Canvas};
 use super::super::settings::controls::{slider_face, slider_travel, toggle_at};
 use super::super::settings::picker::select_face;
 use super::super::theme::{
-    BEVEL_DARK, BEVEL_LIGHT, BODY, BORDER, CAPTION, EDGE, FIELD_CARET, HEADER5, NEUTRAL, NEUTRAL80,
-    OUTLINE, SECONDARY, TEXT, TEXT_DIMMER, TEXT_DIMMEST,
+    BODY, BORDER, CAPTION, EDGE, FIELD_CARET, HEADER5, NEUTRAL, NEUTRAL80, OUTLINE, SECONDARY,
+    TEXT, TEXT_DIMMER, TEXT_DIMMEST,
 };
 use super::super::transitions::switch_target;
 use super::super::widgets::{Interaction, Variant, button_face, divider};
@@ -92,7 +92,7 @@ pub(super) fn form(
     let panel = [left, top, left + width, top + height];
     let mut drawn = Drawn::default();
 
-    canvas.fill(panel, BORDER)?;
+    canvas.shape(panel, crate::theme::PANEL_RADIUS, NEUTRAL.fill, BORDER)?;
     let edge = canvas.r(EDGE);
     let face = [
         panel[0] + edge,
@@ -100,8 +100,6 @@ pub(super) fn form(
         panel[2] - edge,
         panel[3] - edge,
     ];
-    canvas.fill(face, NEUTRAL.fill)?;
-    canvas.specular(face, BEVEL_LIGHT, BEVEL_DARK)?;
 
     let header_bottom = face[1] + header - edge;
     let title_right = if form.close.is_some() {
@@ -562,7 +560,7 @@ fn field(
     }
     canvas.end_clip(clip);
     if state.focused {
-        canvas.frame(b, EDGE, OUTLINE)?;
+        canvas.ring(b, OUTLINE)?;
     }
     Ok(())
 }

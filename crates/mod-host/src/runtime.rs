@@ -211,6 +211,15 @@ impl cinnabar::extension::hud::Host for State {
         hud::surface::update(self, json)
     }
 
+    /// Stages one retained image or its removal.
+    fn set_image(
+        &mut self,
+        name: String,
+        image: Option<cinnabar::extension::hud::Image>,
+    ) -> Result<Result<(), String>> {
+        hud::set_image(self, name, image)
+    }
+
     fn read_viewport(&mut self) -> Result<Option<cinnabar::extension::hud::Viewport>> {
         Ok(hud::surface::viewport(self))
     }
@@ -294,6 +303,8 @@ pub(super) struct Instance {
     handler_error: Option<String>,
     world_entry: world_entry::WorldEntry,
     continuation: Option<suspension::Continuation>,
+    /// Runs every frame callback to its end, for the game's own guest.
+    whole_frames: bool,
     ui_generation: u64,
 }
 
@@ -500,7 +511,7 @@ impl Instance {
         }
         let timing = self.callback_timing();
         self.store.data_mut().begin_callback();
-        if fuel == FRAME_FUEL && !self.exports.requires_synchronous_frames() {
+        if fuel == FRAME_FUEL && !self.runs_whole_frames() {
             let epoch_yields = self
                 .callback_budget
                 .as_ref()
@@ -775,6 +786,11 @@ impl Instance {
     pub(super) fn hud_surface(&self) -> Option<(&Arc<ui::mod_panel::Surface>, u64)> {
         let hud = &self.store.data().hud;
         Some((hud.surface.as_ref()?, hud.surface_revision))
+    }
+
+    /// The committed HUD images by name.
+    pub(super) fn hud_images(&self) -> &std::collections::BTreeMap<String, ui::mod_hud::HudImage> {
+        &self.store.data().hud.images
     }
 
     /// Vanilla elements the committed output hides.

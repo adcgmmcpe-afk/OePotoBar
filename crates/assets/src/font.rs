@@ -25,7 +25,7 @@ mod merge_tests;
 mod outline;
 mod rendering;
 mod runtime;
-pub use outline::rasterize_outline_font;
+pub use outline::{rasterize_bold_outline_font, rasterize_outline_font};
 pub use rendering::{
     FONT_STYLE_COVERAGE_GAMMA, FONT_STYLE_OUTLINE_COVERAGE, FONT_STYLE_SDF, FontRendering,
 };

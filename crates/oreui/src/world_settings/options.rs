@@ -228,17 +228,17 @@ fn pack_row(
             "Find in Minecraft",
             Variant::Primary,
             controls.find,
-            canvas.r(16.0),
+            canvas.r(24.0),
         ));
     }
     buttons.extend([
-        ("Up", Variant::Neutral, controls.earlier, canvas.r(5.6)),
+        ("Up", Variant::Neutral, controls.earlier, canvas.r(7.2)),
         ("Down", Variant::Neutral, controls.later, canvas.r(7.2)),
         (
             "Remove",
             Variant::Destructive,
             Some(controls.remove),
-            canvas.r(9.6),
+            canvas.r(13.0),
         ),
     ]);
     let total: f32 = buttons.iter().map(|(.., width)| width + gap).sum();

@@ -6,6 +6,7 @@
 
 mod document;
 pub(crate) mod embed;
+mod images;
 mod layer;
 mod part;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use ui_engine::{
 };
 
 use crate::{ModUi, PanelUiOwner};
+pub use images::HUD_IMAGE_NAMESPACE;
 use layer::Layer;
 pub use values::{ActorAuthority, ProjectedActor};
 pub(crate) use values::{RootPlacement, project, scalar};
@@ -58,6 +60,7 @@ pub(crate) struct HudSurfaces {
     root: RootPlacement,
     viewport: Option<HudViewport>,
     camera: Option<glam::Mat4>,
+    images: images::HudImages,
 }
 
 impl HudSurfaces {

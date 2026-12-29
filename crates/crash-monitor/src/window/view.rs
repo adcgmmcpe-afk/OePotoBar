@@ -335,7 +335,7 @@ fn well(canvas: &mut Canvas, appearance: Appearance, rect: Rect, surface: Rgba, 
     canvas.fill(rect, appearance.surface(surface));
     canvas.frame(rect, edge, appearance.surface(theme::BORDER));
     let inner = rect.inset(edge);
-    canvas.fill(Rect { h: edge, ..inner }, theme::BEVEL_DARK);
+    canvas.fill(Rect { h: edge, ..inner }, theme::DIVIDER);
     canvas.fill(
         Rect {
             y: inner.y + edge,
@@ -343,7 +343,7 @@ fn well(canvas: &mut Canvas, appearance: Appearance, rect: Rect, surface: Rgba, 
             h: inner.h - edge,
             ..inner
         },
-        theme::BEVEL_DARK,
+        theme::DIVIDER,
     );
 }
 
@@ -746,7 +746,7 @@ fn action_button(
                 w: pixel.round(),
                 h: (2.0 * pixel).round().min((5.0 - row as f32) * pixel),
             },
-            theme::SUCCESS_TINT,
+            theme::ACCENT,
         );
     }
     let label_y = face.y + (face.h - text.line_height(px)) * 0.5;

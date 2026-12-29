@@ -242,6 +242,7 @@ impl MenuRuntime {
                 global_resource_actions: Vec::new(),
                 global_resources: initial.global_resources,
                 mod_actions: Vec::new(),
+                modules_requested: Default::default(),
                 mods: initial.mods,
                 minecraft_import: std::sync::Arc::new(minecraft_import),
                 minecraft_import_requests: Vec::new(),

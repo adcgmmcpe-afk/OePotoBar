@@ -122,6 +122,45 @@ fn visible(
         && bounds.y + bounds.h + pixel > clip[1]
 }
 
+/// Host-authored contours in a unit square around the origin.
+pub struct VectorShape(Path);
+
+impl VectorShape {
+    /// Even-odd fills of `contours`, or open round strokes `stroke` wide; none when invalid.
+    pub fn new(contours: &[Vec<[f32; 2]>], stroke: Option<f32>) -> Option<Self> {
+        let mut data = BTreeMap::from([
+            ("view_box".to_owned(), serde_json::json!([-0.5, -0.5, 1, 1])),
+            ("paths".to_owned(), serde_json::json!(contours)),
+            ("closed".to_owned(), Value::Bool(stroke.is_none())),
+        ]);
+        if let Some(width) = stroke {
+            data.insert("stroke_width".to_owned(), width.into());
+        }
+        parse(&data).map(Self)
+    }
+}
+
+/// The cached antialiased geometry of `shape` at `size` logical pixels on the solid `page`.
+pub fn vector_mesh(
+    shape: &VectorShape,
+    size: [f32; 2],
+    dpi: f32,
+    page: u16,
+    color: [u8; 4],
+) -> Option<Arc<UiMesh>> {
+    if size.iter().any(|value| !value.is_finite() || *value <= 0.0) || color[3] == 0 {
+        return None;
+    }
+    let key = Key {
+        path: shape.0.clone(),
+        size: size.map(f32::to_bits),
+        dpi: dpi.to_bits(),
+        page,
+        color,
+    };
+    CACHE.with(|cache| cache.borrow_mut().get_or_create(key))
+}
+
 impl Canvas<'_> {
     /// Draws finite authored contours with even-odd fills or a union of rounded strokes.
     pub(super) fn vector_path(

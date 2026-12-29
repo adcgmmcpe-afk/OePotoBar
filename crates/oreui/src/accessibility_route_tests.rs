@@ -306,7 +306,7 @@ fn extra_large_noninteractive_loading_keeps_title_and_details_visible() {
         for dpi in [1.0, 2.0] {
             for enabled in [0, 1] {
                 let nodes = loading_nodes(size, dpi, enabled);
-                for text in ["CONNECTING", "Loading world"] {
+                for text in ["Connecting", "Loading world"] {
                     let node = nodes.iter().find(|node| matches!(node.visual(), ui::UiVisual::Text { layout, .. } if layout.glyphs().iter().map(|glyph| glyph.codepoint).collect::<String>() == text)).expect("loading status is painted");
                     let mut bounds = [
                         node.bounds().min().x(),
@@ -435,8 +435,8 @@ fn extra_large_shader_library_keeps_every_control_inside_the_settings_panel() {
             }
             let radios = radio_rects(&painted.nodes);
             assert!(
-                !radios.is_empty(),
-                "{size:?} xl={enabled}: radios are drawn"
+                !radios.is_empty() || size[1] < 400.0,
+                "{size:?} xl={enabled}: radios are drawn where the list has room for them"
             );
             for chip_rect in chip_rects(&painted.nodes, chip) {
                 for radio in &radios {
@@ -491,7 +491,7 @@ fn chip_rects(nodes: &[UiNode], label: &str) -> Vec<[f32; 4]> {
             let text = window_rect(nodes, text);
             nodes
                 .iter()
-                .filter(|node| matches!(node.visual(), ui::UiVisual::Solid { .. }))
+                .filter(|node| !crate::test_support::fills(node).is_empty())
                 .map(|node| window_rect(nodes, node))
                 .filter(|face| {
                     face[0] <= text[0] + 0.5
@@ -506,22 +506,18 @@ fn chip_rects(nodes: &[UiNode], label: &str) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// The axis-aligned extent of every turned square, which only radios draw here.
+/// The extent of every radio's round face.
 fn radio_rects(nodes: &[UiNode]) -> Vec<[f32; 4]> {
     nodes
         .iter()
-        .filter(|node| matches!(node.visual(), ui::UiVisual::RotatedSprite { .. }))
-        .map(|node| {
-            let [x0, y0, x1, y1] = window_rect(nodes, node);
-            let reach = ((x1 - x0) + (y1 - y0)) * 0.5 * std::f32::consts::FRAC_1_SQRT_2;
-            let centre = [(x0 + x1) * 0.5, (y0 + y1) * 0.5];
-            [
-                centre[0] - reach,
-                centre[1] - reach,
-                centre[0] + reach,
-                centre[1] + reach,
-            ]
+        .filter(|node| {
+            let faces = [crate::theme::PRIMARY_ROLE.fill, crate::theme::NEUTRAL100];
+            (node.bounds().width() - node.bounds().height()).abs() < 0.01
+                && crate::test_support::fills(node)
+                    .iter()
+                    .any(|color| faces.contains(color))
         })
+        .map(|node| window_rect(nodes, node))
         .collect()
 }
 

@@ -218,9 +218,7 @@ impl OreUiScreen {
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::theme::{
-        EDGE, MENU_ITEM, MENU_SECONDARY, NEUTRAL, NEUTRAL100, OVERLAY_MODAL, PRIMARY_ROLE,
-    };
+    use super::super::theme::{BORDER, EDGE, MENU_ITEM, MENU_SECONDARY, NEUTRAL80, OVERLAY_MODAL};
     use super::super::{
         review_tests::paint,
         test_support::{account_manager_view, solids},
@@ -244,10 +242,6 @@ mod tests {
         });
         let actions = hits.into_iter().map(|(action, _)| action).collect();
         (solids(&nodes), actions, rem)
-    }
-
-    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
-        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
     }
 
     #[test]
@@ -378,60 +372,50 @@ mod tests {
         let rows: Vec<[f32; 4]> = fills
             .iter()
             .filter(|(b, color)| {
-                *color == MENU_ITEM.fill && (b[3] - b[1] - (4.8 * rem - edge)).abs() < 0.01
+                *color == MENU_ITEM.fill && (b[3] - b[1] - (4.8 * rem - edge * 2.0)).abs() < 0.01
             })
             .map(|(b, _)| *b)
             .collect();
-        assert_eq!(rows.len(), 2, "{fills:?}");
+        assert_eq!(
+            rows.len(),
+            1,
+            "only the current account is filled: {fills:?}"
+        );
         let checked = |row: [f32; 4]| {
             fills.iter().any(|(b, color)| {
                 *color == TEXT && b[1] >= row[1] && b[3] <= row[3] && b[0] > (row[0] + row[2]) * 0.5
             })
         };
         assert!(checked(rows[0]), "current account carries the check");
-        assert!(!checked(rows[1]));
+        let mut other = rows[0];
+        other[1] += 4.8 * rem;
+        other[3] += 4.8 * rem;
+        assert!(!checked(other));
     }
 
     #[test]
-    fn picker_draws_the_vanilla_modal_surfaces() {
+    fn picker_draws_one_rounded_panel_under_its_header_line_and_buttons() {
         let (fills, _, rem) = draw(&account_manager_view());
-        let edge = EDGE * rem;
         assert_eq!(fills[0], ([0.0, 0.0, SIZE[0], SIZE[1]], OVERLAY_MODAL));
         let width = (47.6 * rem).min(SIZE[0]);
-        let left = (SIZE[0] - width) * 0.5 + edge;
-        let header = fills
-            .iter()
-            .find(|(b, color)| *color == NEUTRAL.fill && (b[3] - b[1] - 4.8 * rem).abs() < 0.01)
-            .expect("neutral header");
-        assert!(
-            (header.0[0] - left).abs() < 0.01
-                && (header.0[2] - (left + width - edge * 2.0)).abs() < 0.01
-        );
-        // The menu list sits on the darkest surface, flush under the header.
+        let left = (SIZE[0] - width) * 0.5;
+        let (panel, color) = fills[2];
+        assert_eq!(fills[1], (panel, BORDER));
+        assert_eq!(color, NEUTRAL80.fill);
+        assert!((panel[0] - left).abs() < 0.01 && (panel[2] - left - width).abs() < 0.01);
         assert!(
             fills
                 .iter()
-                .any(|(b, color)| *color == NEUTRAL100 && (b[1] - header.0[3]).abs() < 0.01)
+                .any(|(b, color)| *color == BORDER && (b[3] - b[1] - EDGE * rem).abs() < 0.01),
+            "a hairline closes the header"
         );
-        // Add account is a primary button; View profile a secondary one outlined in black.
-        assert!(fills.iter().any(|(_, color)| *color == PRIMARY_ROLE.fill));
-        let profile = fills
-            .iter()
-            .find(|(_, color)| *color == MENU_SECONDARY.fill)
-            .expect("secondary face")
-            .0;
-        let outline = [
-            profile[0] - edge,
-            profile[1] - edge,
-            profile[2] + edge,
-            profile[3] + 0.4 * rem + edge,
-        ];
+        // Add account is a primary button; View profile a secondary one.
         assert!(
             fills
                 .iter()
-                .any(|(b, color)| *color == MENU_SECONDARY.border && near(*b, outline)),
-            "{fills:?}"
+                .any(|(_, color)| *color == super::super::theme::ACTIVE.fill)
         );
+        assert!(fills.iter().any(|(_, color)| *color == MENU_SECONDARY.fill));
     }
 
     #[test]
@@ -448,7 +432,7 @@ mod tests {
         )));
         assert!(actions.contains(&MenuAction::CloseSignIn));
         assert!(actions.contains(&MenuAction::CancelSignIn));
-        let row = 4.8 * rem - EDGE * rem;
+        let row = (4.8 - 2.0 * EDGE) * rem;
         assert!(
             !fills
                 .iter()
@@ -496,20 +480,23 @@ mod tests {
             view.hovered = hovered;
             view.pressed = pressed;
             let (fills, _, rem) = draw(&view);
-            let row = 4.8 * rem - EDGE * rem;
+            let row = (4.8 - 2.0 * EDGE) * rem;
             fills
                 .into_iter()
-                .filter(|(b, color)| color[3] == 255 && (b[3] - b[1] - row).abs() < 0.01)
+                .filter(|(b, color)| {
+                    [MENU_ITEM.fill, MENU_ITEM.hovered, MENU_ITEM.pressed].contains(color)
+                        && (b[3] - b[1] - row).abs() < 0.01
+                })
                 .map(|(_, color)| color)
                 .collect::<Vec<_>>()
         };
         let other = Some(MenuAction::SwitchAccount(1));
-        assert_eq!(row_fills(None, None), [MENU_ITEM.fill; 2]);
+        assert_eq!(row_fills(None, None), [MENU_ITEM.fill]);
         assert_eq!(row_fills(other, None), [MENU_ITEM.fill, MENU_ITEM.hovered]);
         assert_eq!(row_fills(other, other), [MENU_ITEM.fill, MENU_ITEM.pressed]);
         // The current account takes no presses, so it never lights up.
         let current = Some(MenuAction::SwitchAccount(0));
-        assert_eq!(row_fills(current, current), [MENU_ITEM.fill; 2]);
+        assert_eq!(row_fills(current, current), [MENU_ITEM.fill]);
     }
 
     #[test]

@@ -211,8 +211,7 @@ impl Chip {
                 [theme::NEUTRAL80.fill, TEXT_DIMMER]
             }
         };
-        canvas.fill(bounds, fill)?;
-        canvas.frame(bounds, EDGE, theme::BORDER)?;
+        canvas.shape(bounds, crate::theme::CONTROL_RADIUS, fill, theme::BORDER)?;
         let width = bounds[2] - bounds[0] - canvas.r(1.6);
         let height = canvas.measure_height(self.label(), width, CAPTION)?;
         canvas.centered_wrapped_text(
@@ -385,14 +384,13 @@ fn entry(content: &mut Content<'_, '_>, entry: Entry<'_>) -> Result<(), PaintErr
         widgets::row(canvas, view, card, true, None)?;
         if state.focused {
             let ring = canvas.r(0.4);
-            canvas.frame(
+            canvas.ring(
                 [
                     card[0] - ring,
                     card[1] - ring,
                     card[2] + ring,
                     card[3] + ring,
                 ],
-                EDGE,
                 theme::OUTLINE,
             )?;
         }
@@ -425,8 +423,12 @@ fn entry(content: &mut Content<'_, '_>, entry: Entry<'_>) -> Result<(), PaintErr
             tile_left + tile,
             middle + tile * 0.5,
         ];
-        canvas.fill(tile_bounds, theme::NEUTRAL80.fill)?;
-        canvas.frame(tile_bounds, EDGE, theme::BORDER)?;
+        canvas.shape(
+            tile_bounds,
+            crate::theme::CONTROL_RADIUS,
+            theme::NEUTRAL80.fill,
+            theme::BORDER,
+        )?;
         super::super::icons::draw_centred(
             canvas,
             entry.icon,
@@ -474,8 +476,12 @@ fn entry(content: &mut Content<'_, '_>, entry: Entry<'_>) -> Result<(), PaintErr
     let mut y = top + header;
     if let Some(text) = failure {
         let bounds = [inner[0], y, inner[1], y + failure_height - canvas.r(0.8)];
-        canvas.fill(bounds, theme::NEUTRAL80.fill)?;
-        canvas.frame(bounds, EDGE, theme::BORDER)?;
+        canvas.shape(
+            bounds,
+            crate::theme::CONTROL_RADIUS,
+            theme::NEUTRAL80.fill,
+            theme::BORDER,
+        )?;
         canvas.fill(
             [bounds[0], bounds[1], bounds[0] + canvas.r(0.4), bounds[3]],
             if matches!(view.renderer_issue, Some(PackIssue::Warning(_))) {
@@ -562,8 +568,12 @@ fn banner(content: &mut Content<'_, '_>, text: &str) -> Result<(), PaintError> {
         .max(canvas.r(CAPTION.line))
         + 2.0 * canvas.r(0.8);
     let bounds = [left, content.y, right, content.y + height];
-    canvas.fill(bounds, theme::NEUTRAL80.fill)?;
-    canvas.frame(bounds, EDGE, theme::BORDER)?;
+    canvas.shape(
+        bounds,
+        crate::theme::CONTROL_RADIUS,
+        theme::NEUTRAL80.fill,
+        theme::BORDER,
+    )?;
     canvas.fill(
         [left, bounds[1], left + bar, bounds[3]],
         theme::INFORMATIVE_TINT,
@@ -668,14 +678,13 @@ fn drop_zone(content: &mut Content<'_, '_>) -> Result<(), PaintError> {
     )?;
     if motion.focus > 0.0 {
         let ring = canvas.r(0.4);
-        canvas.frame(
+        canvas.ring(
             [
                 bounds[0] - ring,
                 bounds[1] - ring,
                 bounds[2] + ring,
                 bounds[3] + ring,
             ],
-            EDGE,
             opacity(theme::OUTLINE, motion.focus),
         )?;
     }

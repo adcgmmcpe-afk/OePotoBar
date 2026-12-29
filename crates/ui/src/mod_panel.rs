@@ -18,11 +18,12 @@ mod update;
 pub use axis::{AxisExtent, AxisRoute};
 pub use route_workers::try_map_routes;
 pub use surface::{
-    ActorPoint, CollectionArt, CollectionDefinition, CollectionItem, HudIndex, ItemValue,
-    MAX_HUD_SURFACE_BINDINGS, MAX_SURFACE_BINDINGS, MAX_SURFACE_NODES, MAX_SURFACE_PATCH_BYTES,
-    MAX_TRANSITION_SECONDS, PROJECTED_VISIBLE_SUFFIX, ProjectValue, Projection, Surface,
-    SurfaceCollection, SurfaceItem, SurfacePatch, SurfaceRole, SurfaceTransition, SurfaceValue,
-    TransitionEasing, WorldPoint, backdrop, projected_visible_name,
+    ActorPoint, CollectionArt, CollectionDefinition, CollectionItem, HudIndex, ImageValue,
+    ItemValue, MAX_HUD_SURFACE_BINDINGS, MAX_SURFACE_BINDINGS, MAX_SURFACE_NODES,
+    MAX_SURFACE_PATCH_BYTES, MAX_TRANSITION_SECONDS, PROJECTED_VISIBLE_SUFFIX, ProjectValue,
+    Projection, Surface, SurfaceCollection, SurfaceItem, SurfacePatch, SurfaceRole,
+    SurfaceTransition, SurfaceValue, TransitionEasing, WorldPoint, backdrop, identifier,
+    projected_visible_name,
 };
 pub use update::{
     CollectionReveal, CollectionRevealRequest, MAX_PANEL_BUNDLE_BYTES, MAX_PANEL_PATCH_BYTES,
@@ -41,6 +42,9 @@ pub const FONT_NAME: &str = "mod_panel";
 pub const MAX_FONT_GLYPHS: usize = 512;
 /// A shipped, smoothly sampled sans face for authored native panels.
 pub const SANS_FONT_NAME: &str = "mod_panel_sans";
+/// The shipped Noto Sans for authored native surfaces, and its bold.
+pub const NOTO_FONT_NAME: &str = "mod_panel_noto";
+pub const NOTO_BOLD_FONT_NAME: &str = "mod_panel_noto_bold";
 /// Fonts a surface label selects through `font_type`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LabelFont {

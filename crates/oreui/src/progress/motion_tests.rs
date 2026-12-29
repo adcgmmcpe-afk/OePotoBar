@@ -27,26 +27,24 @@ fn title_alpha(nodes: &[ui::UiNode]) -> u8 {
     nodes
         .iter()
         .find_map(|node| match node.visual() {
-            ui::UiVisual::Text { layout, color, .. }
-                if layout
-                    .glyphs()
-                    .iter()
-                    .any(|glyph| glyph.codepoint.is_uppercase()) =>
-            {
-                Some(color[3])
-            }
+            ui::UiVisual::Text { color, .. } if color[..3] == WHITE[..3] => Some(color[3]),
             _ => None,
         })
         .unwrap()
 }
 
+/// The bar's fill is the second of the two shapes of the bar's height.
 fn bar_width(nodes: &[ui::UiNode]) -> f32 {
-    super::super::test_support::solids(nodes)
-        .into_iter()
-        .find_map(|(bounds, color)| {
-            (color == theme::PRIMARY_ROLE.fill).then_some(bounds[2] - bounds[0])
+    nodes
+        .iter()
+        .filter(|node| {
+            matches!(node.visual(), ui::UiVisual::Mesh(_))
+                && (node.bounds().height() - BAR_HEIGHT * 0.8).abs() < 0.01
         })
+        .nth(1)
         .expect("measured download progress paints a bar")
+        .bounds()
+        .width()
 }
 
 #[test]

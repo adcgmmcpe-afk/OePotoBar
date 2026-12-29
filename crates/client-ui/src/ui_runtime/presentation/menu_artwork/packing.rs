@@ -26,6 +26,18 @@ fn title() -> Option<&'static Artwork> {
         .as_ref()
 }
 
+/// The client's logo as the two textures mod panels draw it from.
+pub fn logo_halves() -> Option<&'static [render_model::UiTexturePage; 2]> {
+    static HALVES: std::sync::OnceLock<Option<[render_model::UiTexturePage; 2]>> =
+        std::sync::OnceLock::new();
+    HALVES
+        .get_or_init(|| {
+            let art = title()?;
+            ui_engine::atlas::client_logo([art.width, art.height], &art.pixels)
+        })
+        .as_ref()
+}
+
 /// Shelf-packs ordinary art; full-width sources retain a dedicated page without edge gutters.
 /// Art that no longer fits is left out, and smaller art after it still fills the open shelf.
 pub(super) fn pack(set: &ArtworkSet, cache: &DecodeCache, id: u64, complete: bool) -> Packed {

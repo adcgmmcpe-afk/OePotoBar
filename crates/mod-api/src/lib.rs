@@ -230,6 +230,11 @@ pub use observations::{
     MAX_READ_ACTORS, MAX_WORLD_IDENTITY_BYTES, OBSERVED_ACTOR_RANGE_BLOCKS,
 };
 
+/// Images one mod retains with `hud.set-image`.
+pub const MAX_HUD_IMAGES: usize = 4;
+/// Largest side of one HUD image, in texels.
+pub const MAX_HUD_IMAGE_SIDE: u32 = 128;
+
 /// Limits of the `presentation` interface.
 pub mod presentation;
 

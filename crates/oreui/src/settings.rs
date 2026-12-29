@@ -7,6 +7,7 @@ mod gui_scale;
 mod labels;
 mod layout;
 mod localization;
+pub(super) use localization::french_text;
 mod mods;
 mod navigation;
 pub(super) mod picker;
@@ -199,8 +200,12 @@ fn draw_fitted(
     let detail_focus =
         canvas.begin_focus_region(focus::DETAIL, [body[0], top, body[1], bottom], None, false)?;
     let panel = [body[0], top, body[1] - canvas.r(1.6), bottom];
-    canvas.fill(panel, NEUTRAL.fill)?;
-    canvas.frame(panel, EDGE, theme::BORDER)?;
+    canvas.shape(
+        panel,
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL.fill,
+        theme::BORDER,
+    )?;
     let section = SettingSection::from_index(view.settings.section)
         .filter(|section| view.settings_section_shown(*section))
         .unwrap_or(SettingSection::Accessibility);
@@ -287,7 +292,7 @@ fn draw_fitted(
             content.canvas.frame(
                 [viewport[0], rect.min().y(), content_right, rect.max().y()],
                 EDGE * 2.0,
-                theme::SUCCESS_TINT,
+                theme::ACCENT,
             )?;
         }
         let height = content.y + offset - viewport[1];
@@ -362,9 +367,10 @@ fn header(
         true,
     )?;
     let role = canvas.role(theme::NEUTRAL20);
-    canvas.fill([0.0, 0.0, width, height], role.fill)?;
+    let bottom = height + canvas.r(0.4);
+    canvas.fill([0.0, 0.0, width, bottom], role.fill)?;
     canvas.fill(
-        [0.0, height, width, height + canvas.r(0.4)],
+        [0.0, bottom - canvas.r(EDGE), width, bottom],
         theme::HEADER_STRIP,
     )?;
     let title = localization::locale_text("hbui.Settings.title", view.settings_options.language())
@@ -404,19 +410,20 @@ fn header(
     let state = canvas.interaction(view, Some(MenuAction::AddBack));
     let motion = canvas.feedback(state, true, false, super::motion::Kind::Surface);
     if motion.hover > 0.0 || motion.press > 0.0 {
-        canvas.fill(back, motion.color(role.fill, role.hovered, role.pressed))?;
+        canvas.shape(
+            back,
+            theme::CONTROL_RADIUS,
+            motion.color(role.fill, role.hovered, role.pressed),
+            [0; 4],
+        )?;
     }
     if state.focused {
-        canvas.frame(back, EDGE, role.text)?;
+        canvas.ring(back, theme::OUTLINE)?;
     }
     let pixel = canvas.r(EDGE);
     let [x, y] = [canvas.r(2.0), height * 0.5];
     let glyph = [x, y - canvas.r(0.7), x + canvas.r(0.8), y + canvas.r(0.7)];
-    let native = if canvas.appearance == theme::Appearance::Dark {
-        canvas.masked_sprite(CHEVRON_LEFT_IMAGE, glyph, role.text)?
-    } else {
-        canvas.sprite(CHEVRON_LEFT_IMAGE, glyph, [255; 4])?
-    };
+    let native = canvas.masked_sprite(CHEVRON_LEFT_IMAGE, glyph, role.text)?;
     if !native {
         for step in 0..4 {
             let dx = step as f32 * pixel;
@@ -463,18 +470,18 @@ impl Content<'_, '_> {
         let start = self.y + self.canvas.r(1.2);
         let mut top = start + self.canvas.r(1.2);
         let bottom = top + title_height + self.canvas.r(1.2);
-        self.canvas.fill(
-            [self.span[0], start, self.span[1], bottom],
-            theme::NEUTRAL80.fill,
-        )?;
-        self.canvas.fill(
+        let middle = top + title_height * 0.5;
+        let half = self.canvas.r(1.0);
+        self.canvas.shape(
             [
-                self.span[0],
-                start,
-                self.span[0] + self.canvas.r(0.4),
-                bottom,
+                self.span[0] + self.canvas.r(1.0),
+                middle - half,
+                self.span[0] + self.canvas.r(1.4),
+                middle + half,
             ],
-            theme::SUCCESS_TINT,
+            0.2,
+            theme::ACCENT,
+            [0; 4],
         )?;
         self.canvas
             .text(&title, [left, top], width, theme::HEADER5, TEXT, false)?;
@@ -582,27 +589,21 @@ impl Content<'_, '_> {
         };
         self.row_background(b)?;
         if interaction.focused && !is_switch {
-            self.canvas.frame(b, EDGE, theme::OUTLINE)?;
+            self.canvas.ring(b, theme::OUTLINE)?;
         }
         self.y = b[3];
         Ok(b)
     }
 
     fn row_background(&mut self, b: Bounds) -> Result<(), PaintError> {
-        let role = if self.nested {
-            theme::NEUTRAL80
-        } else {
-            NEUTRAL
-        };
-        self.canvas.fill(b, role.fill)?;
-        let [upper, lower] = if self.nested {
-            [NEUTRAL.border; 2]
-        } else {
-            [[255, 255, 255, 26], [0, 0, 0, 77]]
-        };
-        let edge = self.canvas.r(EDGE);
-        self.canvas.fill([b[0], b[1], b[2], b[1] + edge], upper)?;
-        self.canvas.fill([b[0], b[3] - edge, b[2], b[3]], lower)?;
+        // Only nested rows need their own surface: the page panel already shows through the rest.
+        if self.nested {
+            self.canvas.fill(b, theme::NEUTRAL80.fill)?;
+        }
+        let edge = self.canvas.r(EDGE) * 0.5;
+        let [left, right] = self.inset();
+        self.canvas
+            .fill([left, b[3] - edge, right, b[3]], theme::BORDER)?;
         Ok(())
     }
 

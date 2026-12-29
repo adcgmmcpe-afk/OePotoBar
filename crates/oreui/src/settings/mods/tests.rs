@@ -321,7 +321,7 @@ fn consent_offers_only_declared_requests_and_metadata_drives_warnings() {
         assert!(
             labels
                 .iter()
-                .any(|label| label == if sensitive { "⚠ camera" } else { "camera" })
+                .any(|label| label == if sensitive { "! camera" } else { "camera" })
         );
         let (_, labels) = render(Snapshot {
             customizing: Some(1),
@@ -330,7 +330,7 @@ fn consent_offers_only_declared_requests_and_metadata_drives_warnings() {
         assert!(
             labels
                 .iter()
-                .any(|label| label == if sensitive { "⚠ camera" } else { "camera" })
+                .any(|label| label == if sensitive { "! camera" } else { "camera" })
         );
         let mut undeclared = snapshot;
         undeclared.library.installed[0].permissions[0].requested = None;
@@ -420,7 +420,7 @@ fn a_request_left_waiting_after_earlier_consent_is_flagged_and_approved_in_one_s
             .any(|label| label == "Waiting for your approval:")
     );
     assert!(labels.iter().any(|label| label == "Render material"));
-    assert!(!labels.iter().any(|label| label == "⚠ camera"));
+    assert!(!labels.iter().any(|label| label == "! camera"));
     let mut approved = expanded;
     approved.library.installed[0].permissions[1].enabled = true;
     approved.library.installed[0].permissions[1].requested_allowed = true;
@@ -491,7 +491,7 @@ fn customization_orders_requests_first_and_details_follow_hover_or_focus() {
                     .iter()
                     .filter(|node| matches!(node.visual(), ui::UiVisual::Text { .. })),
             )
-            .filter(|(label, _)| label.as_str() == "HUD" || label.as_str() == "⚠ camera")
+            .filter(|(label, _)| label.as_str() == "HUD" || label.as_str() == "! camera")
             .map(|(_, node)| node.bounds())
             .collect();
         assert_eq!(bounds.len(), 2);

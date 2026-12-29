@@ -28,8 +28,6 @@ pub const WORLD_CATEGORY_ICONS: [&str; 7] = [
 pub(crate) const HARDCORE_ICON: &str = "assets/hardcore-heart-engraved-75556ce94d9bfdecca12.png";
 /// The pixelated loading animation selected by OreUI `ep`.
 pub(crate) const LOADING_ANIMATION: &str = "assets/animation-074ed0ba8c16bb30e36c.gif";
-pub(crate) const SWITCH_ON_IMAGE: &str = "assets/onImage-b40d0be137ba09eb7464.png";
-pub(crate) const SWITCH_OFF_IMAGE: &str = "assets/offImage-cc9095b148d166ec7212.png";
 pub(crate) const CHEVRON_LEFT_IMAGE: &str =
     "assets/chevron-left@0.5x.icon-bd82feed3671c96ec201568975cb9b29.png";
 pub(crate) const CHEVRON_UP_IMAGE: &str =
@@ -124,45 +122,6 @@ pub(crate) const ACTION_ICONS: [&str; 7] = [
     "assets/checkmark@0.5x.icon-3a1f3dd3866716c7bc33ad20204c68ca.png",
     "assets/filter@0.5x.icon-4d527e67d899c241675338c67277d157.png",
 ];
-/// Disabled elevated button face.
-pub(crate) const BUTTON_DISABLED_IMAGE: &str =
-    "assets/pressable_elevated_disabled-d849d4185836b2229b5a.png";
-/// Elevated button artwork in default, hovered, focused and pressed order.
-pub(crate) const BUTTON_PRIMARY_IMAGES: [&str; 4] = [
-    "assets/pressable_elevated_primary_default-7a6e2edf98a626b182c2.png",
-    "assets/pressable_elevated_primary_hovered-bcb21ab092446cbcecb6.png",
-    "assets/pressable_elevated_primary_focused-cc7df0bf833f92bb08dd.png",
-    "assets/pressable_primary_pressed-13b0f01c6c00e07322ca.png",
-];
-/// Elevated button artwork in default, hovered, focused and pressed order.
-pub(crate) const BUTTON_SECONDARY_IMAGES: [&str; 4] = [
-    "assets/pressable_elevated_secondary_default-0aacffbfa726a8184fc5.png",
-    "assets/pressable_elevated_secondary_hovered-758970b376da9eb299da.png",
-    "assets/pressable_elevated_secondary_focused-05d59cd4654230c9b01d.png",
-    "assets/pressable_secondary_pressed-87bba1faba891ebfa7fc.png",
-];
-/// Elevated button artwork in default, hovered, focused and pressed order.
-pub(crate) const BUTTON_NEUTRAL_IMAGES: [&str; 4] = [
-    "assets/pressable_elevated_neutral_default-48cdf8535bfd48b47c2a.png",
-    "assets/pressable_elevated_neutral_hovered-dcbd873ad9e83d24dc7a.png",
-    "assets/pressable_elevated_neutral_focused-b28fc482cadde858740c.png",
-    "assets/pressable_neutral_pressed-aad8b64fc0f155676218.png",
-];
-/// Elevated button artwork in default, hovered, focused and pressed order.
-pub(crate) const BUTTON_DESTRUCTIVE_IMAGES: [&str; 4] = [
-    "assets/pressable_elevated_destructive_default-a5fb3f173720065fcc13.png",
-    "assets/pressable_elevated_destructive_hovered-63736c555d7fc6479755.png",
-    "assets/pressable_elevated_destructive_focused-cfa496a1b2e3a06a9db4.png",
-    "assets/pressable_destructive_pressed-d5d4943d1b774ef42f85.png",
-];
-/// Play tab faces in default, hovered, pressed, focused and pressed-focused order.
-pub const PLAY_TAB_IMAGES: [&str; 5] = [
-    "assets/tabBar_neutral_default-40e26ac9318c12909f42.png",
-    "assets/tabBar_neutral_hovered-b73d7029874500714b0f.png",
-    "assets/tabBar_neutral_pressed-9d14d8d1343a1fc3836d.png",
-    "assets/tabBar_neutral_default_focused-812a9fcda5a4e49d93d5.png",
-    "assets/tabBar_neutral_pressed_focused-c05012af3863c527b0a2.png",
-];
 /// Settings support links use the native external-link mask.
 pub(crate) const EXTERNAL_LINK_ICON: &str =
     "assets/external-link@0.5x.icon-28016636e9d767b57dffe6e45fa749aa.png";
@@ -177,8 +136,6 @@ const REFERENCED_KEY_GROUPS: &[&[&str]] = &[
     &[
         HARDCORE_ICON,
         LOADING_ANIMATION,
-        SWITCH_ON_IMAGE,
-        SWITCH_OFF_IMAGE,
         CHEVRON_LEFT_IMAGE,
         CHEVRON_UP_IMAGE,
         CHEVRON_DOWN_IMAGE,
@@ -189,7 +146,6 @@ const REFERENCED_KEY_GROUPS: &[&[&str]] = &[
         SERVER_PLAYERS_IMAGE,
         SERVER_ADD_IMAGE,
         PROFILE_GAMERSCORE,
-        BUTTON_DISABLED_IMAGE,
         EXTERNAL_LINK_ICON,
         RESET_ICON,
     ],
@@ -203,11 +159,6 @@ const REFERENCED_KEY_GROUPS: &[&[&str]] = &[
     &PROFILE_ERRORS,
     &PROFILE_SUMMARY_ICONS,
     &ACTION_ICONS,
-    &BUTTON_PRIMARY_IMAGES,
-    &BUTTON_SECONDARY_IMAGES,
-    &BUTTON_NEUTRAL_IMAGES,
-    &BUTTON_DESTRUCTIVE_IMAGES,
-    &PLAY_TAB_IMAGES,
 ];
 
 /// Lists exact native artwork keys used by screens; hashed sleep names match the prefix above.
@@ -327,7 +278,7 @@ fn pack(art: Vec<(String, Art)>) -> Result<OreUiImages, String> {
 }
 
 fn is_mask(key: &str) -> bool {
-    key.contains(".icon-") || key == SWITCH_ON_IMAGE || key == SWITCH_OFF_IMAGE
+    key.contains(".icon-")
 }
 
 fn alpha_mask(pixels: &[u8]) -> Vec<u8> {

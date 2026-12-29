@@ -26,8 +26,7 @@ pub(super) fn draw(
         bounds[2],
         (bounds[1] + content + edge * 2.0).min(bounds[3]),
     ];
-    canvas.fill(panel, NEUTRAL80.fill)?;
-    canvas.frame(panel, EDGE, BORDER)?;
+    canvas.shape(panel, crate::theme::CONTROL_RADIUS, NEUTRAL80.fill, BORDER)?;
     let scroll = canvas.begin_scroll(
         "oreui_inbox_sidebar",
         [
@@ -122,7 +121,7 @@ pub(super) fn draw(
         canvas.hit(action, row)?;
     }
     if let Some((bounds, alpha)) = focus {
-        canvas.frame(bounds, EDGE, opacity(OUTLINE, alpha))?;
+        canvas.ring(bounds, opacity(OUTLINE, alpha))?;
     }
     canvas.end_scroll(scroll, content)
 }

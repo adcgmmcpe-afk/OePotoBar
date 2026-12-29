@@ -58,45 +58,12 @@ fn frame(
 }
 
 #[test]
-fn selected_settings_icon_sweeps_once_and_restarts_on_reselection() {
+fn settings_sections_draw_symbols_instead_of_installed_artwork() {
     let (mut runtime, page) = presentation();
     let controller = section_index("controller_and_switch_forced_index");
     let audio = section_index("sound_forced_index");
-    assert_eq!(frame(&mut runtime, controller, 2.0, page), [[0, 0, 24, 24]]);
-    assert_eq!(
-        frame(&mut runtime, controller, 2.051, page),
-        [[48, 0, 72, 24]]
-    );
-    assert_eq!(
-        frame(&mut runtime, controller, 2.5, page),
-        [[192, 0, 216, 24]]
-    );
-    assert_eq!(
-        frame(&mut runtime, controller, 12.0, page),
-        [[192, 0, 216, 24]]
-    );
-    assert_eq!(frame(&mut runtime, audio, 12.1, page), [[0, 0, 24, 24]]);
-    assert_eq!(
-        frame(&mut runtime, controller, 12.2, page),
-        [[0, 0, 24, 24]]
-    );
-    let mut view = MenuView::new(true, "Player".into());
-    view.screen = MenuScreen::Home;
-    let metrics = TextMetrics::for_viewport([1280, 720], ui::DpiScale::new(1.0).unwrap(), Some(2));
-    runtime
-        .append_oreui_screen(
-            &view,
-            &mut Vec::new(),
-            &mut 1,
-            metrics,
-            [1280.0, 720.0],
-            None,
-            &|_| None,
-        )
-        .unwrap();
-    runtime.end_animation_frame();
-    assert_eq!(
-        frame(&mut runtime, controller, 13.0, page),
-        [[0, 0, 24, 24]]
-    );
+    // The sidebar's symbols are drawn as shapes, so installed artwork never shows.
+    for (section, seconds) in [(controller, 2.0), (controller, 2.051), (audio, 12.1)] {
+        assert!(frame(&mut runtime, section, seconds, page).is_empty());
+    }
 }

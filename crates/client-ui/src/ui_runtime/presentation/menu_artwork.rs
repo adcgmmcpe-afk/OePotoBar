@@ -42,6 +42,7 @@ mod scheduling_tests;
 mod source_sync_tests;
 use cape_previews::CapeArtwork;
 pub(crate) use cape_previews::cape_texture_key;
+pub(super) use packing::logo_halves;
 use packing::pack;
 
 use launcher::accounts::MAX_ARTWORK_BYTES as MAX_SOURCE_BYTES;

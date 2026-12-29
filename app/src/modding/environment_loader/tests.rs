@@ -605,6 +605,32 @@ fn drawing_restart_prepares_changed_guest_and_presentation_as_one_snapshot() {
     assert!(!runtime.hosts.host(0).needs_drawing_restart());
 }
 
+/// Joining a world restarts the game's own modules, whose frames must still never be cut.
+#[test]
+fn a_drawing_restart_keeps_the_embedded_modules_running_whole_frames() {
+    let folder = tempfile::tempdir().unwrap();
+    let Some(mut host) = builtin::load(folder.path()) else {
+        eprintln!("skipping: run examples/mods/modules/build.sh to embed the modules");
+        return;
+    };
+    assert!(host.runs_whole_frames());
+    host.bind_drawing_session(mod_api::drawing::DrawingSession {
+        connection: 1,
+        local: true,
+        permissions: mod_api::drawing::DrawingPermissions::ALL,
+        ..Default::default()
+    });
+    let mod_host::Source::Component(path) = host.source() else {
+        panic!("the modules are one component");
+    };
+    let mut restart = request(path, host.source_digest());
+    restart.source.grants = host.grants().clone();
+    restart.drawing = admission::DrawingContext::capture(&host);
+    assert!(restart.drawing.as_ref().unwrap().needs_restart());
+    let update = prepare(restart, &mut WorkerState::default(), Instant::now()).unwrap();
+    assert!(update.result.unwrap().host.runs_whole_frames());
+}
+
 #[test]
 fn unchanged_drawing_restart_deduplicates_failures_and_rejects_stale_fences() {
     let directory = tempfile::tempdir().unwrap();

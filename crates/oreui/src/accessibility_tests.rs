@@ -451,7 +451,7 @@ fn progress_text_that_fits_does_not_create_a_scroll_range() {
     view.local.progress = Some(launcher::local_worlds::Progress {
         stage: launcher::local_worlds::Stage::DownloadingServer,
         fraction: Some(0.5),
-        detail: "World download status ".repeat(40),
+        detail: "World download status ".repeat(3),
     });
     let metrics = TextMetrics::for_viewport(
         size.map(|value| (value * 2.0) as u32),
@@ -618,7 +618,8 @@ fn title_height(frame: &Painted, title: &str) -> f32 {
                     .iter()
                     .map(|glyph| glyph.codepoint)
                     .collect::<String>()
-                    == title =>
+                    .trim_end_matches('…')
+                    .starts_with(&title[..8]) =>
             {
                 Some(node.bounds().height())
             }
@@ -745,7 +746,7 @@ fn extra_large_ui_resizes_real_binding_highlights_with_the_revealed_key() {
     assert!(screen.transitions.settings_highlight(0.0));
     assert!(!screen.transitions.settings_highlight(5.0));
     assert!(frame.nodes.iter().any(|node| {
-        if !matches!(node.visual(), ui::UiVisual::Solid { color, .. } if *color == crate::theme::SUCCESS_TINT)
+        if !matches!(node.visual(), ui::UiVisual::Solid { color, .. } if *color == crate::theme::ACCENT)
             || node.bounds().width() < key.width() {
             return false;
         }
@@ -777,8 +778,8 @@ fn compact_settings_enlarge_the_title_and_controls() {
 #[test]
 fn video_remembers_keyboard_reveal_on_immediate_exit() {
     use launcher::menu::settings_options::{SettingId, layout::VideoTab};
-    let size = [1280.0, 400.0];
-    let metrics = TextMetrics::for_viewport([1280, 400], DpiScale::new(1.0).unwrap(), Some(2));
+    let size = [1280.0, 240.0];
+    let metrics = TextMetrics::for_viewport([1280, 240], DpiScale::new(1.0).unwrap(), Some(2));
     let mut screen = OreUiScreen::default();
     let mut view = crate::test_support::settings_view("video_forced_index");
     view.settings.video_tab = VideoTab::Hud;

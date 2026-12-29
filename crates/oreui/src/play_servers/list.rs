@@ -131,8 +131,12 @@ pub(super) fn draw(
             ],
             [0, 0, 0, 90],
         )?;
-        canvas.fill(b, NEUTRAL80.hovered)?;
-        canvas.frame(b, super::super::theme::EDGE, super::super::theme::BORDER)?;
+        canvas.shape(
+            b,
+            crate::theme::CONTROL_RADIUS,
+            NEUTRAL80.hovered,
+            super::super::theme::BORDER,
+        )?;
         let expanded =
             u8::from(!view.settings_options.server_list().collapsed(preview.group)) as f32;
         header_label(canvas, preview.group, count, b, expanded, 1.0)?;
@@ -218,17 +222,13 @@ fn entry(
     server_row(canvas, view, b, selected == Some(selection), action)?;
     let state = canvas.interaction(view, Some(pin));
     let (icon, color) = if pinned(view, group, index) {
-        (Icon::Pinned, super::super::theme::SUCCESS_TINT)
+        (Icon::Pinned, super::super::theme::ACCENT)
     } else {
         (Icon::Pin, TEXT_DIMMEST)
     };
     icons::draw_centred(canvas, icon, slot, if state.hovered { TEXT } else { color })?;
     if state.focused {
-        canvas.frame(
-            slot,
-            super::super::theme::EDGE,
-            super::super::theme::OUTLINE,
-        )?;
+        canvas.ring(slot, super::super::theme::OUTLINE)?;
     }
     let pad = canvas.r(1.6);
     if group == ServerGroup::Saved {
@@ -311,11 +311,7 @@ fn header(
         },
     )?;
     if motion.focus > 0.0 {
-        canvas.frame(
-            row,
-            super::super::theme::EDGE,
-            opacity(super::super::theme::OUTLINE, motion.focus),
-        )?;
+        canvas.ring(row, opacity(super::super::theme::OUTLINE, motion.focus))?;
     }
     header_label(canvas, group, count, row, motion.selected, motion.hover)?;
     canvas.alpha = alpha;

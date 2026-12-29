@@ -118,7 +118,7 @@ fn loading_screen_names_the_join_stage_over_the_dimensions_backdrop() {
             DpiScale::new(1.0).unwrap(),
         )
         .unwrap();
-    for wanted in ["Locating server", "Connecting to external server"] {
+    for wanted in ["Recherche du serveur", "Connexion au serveur…"] {
         assert!(painted_text(&presentation, wanted));
     }
     assert!(presentation.loading_draw_nodes().is_empty());
@@ -133,7 +133,7 @@ fn loading_screen_names_the_join_stage_over_the_dimensions_backdrop() {
             DpiScale::new(1.0).unwrap(),
         )
         .unwrap();
-    for wanted in ["Generating World", "Building terrain"] {
+    for wanted in ["Génération du monde", "Construction du terrain"] {
         assert!(painted_text(&presentation, wanted));
     }
     assert!(presentation.loading_draw_nodes().is_empty());
@@ -214,5 +214,5 @@ fn terrain_loading_uses_only_native_nodes() {
         )
         .unwrap();
     assert!(presentation.loading_draw_nodes().is_empty());
-    assert!(painted_text(&presentation, "Building terrain"));
+    assert!(painted_text(&presentation, "Construction du terrain"));
 }

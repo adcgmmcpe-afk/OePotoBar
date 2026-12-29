@@ -1,6 +1,5 @@
 use super::{
-    BODY, Bounds, Canvas, EDGE, MenuAction, MenuView, PaintError, TEXT, Translate, localization,
-    theme,
+    BODY, Bounds, Canvas, MenuAction, MenuView, PaintError, TEXT, Translate, localization, theme,
 };
 use launcher::menu::settings_options::layout::{SettingsFilter, VideoTab};
 
@@ -64,6 +63,7 @@ pub(super) fn tabs(
         labels.len()
     };
     let height = canvas.r(4.6);
+    let inset = canvas.r(0.2);
     let mut y = bounds[1];
     for (row, chunk) in widths.chunks(per_row).enumerate() {
         let sum = chunk.iter().sum::<f32>();
@@ -76,7 +76,7 @@ pub(super) fn tabs(
             tab(
                 canvas,
                 view,
-                [x, y, next, y + height],
+                [x + inset, y + inset, next - inset, y + height],
                 &labels[i],
                 MenuAction::SettingsTab(item),
                 view.settings.video_tab == item,
@@ -98,12 +98,13 @@ fn tab(
 ) -> Result<(), PaintError> {
     let state = canvas.interaction(view, Some(action));
     let role = if selected {
-        theme::PRIMARY_ROLE
+        theme::ACTIVE
     } else {
         theme::NEUTRAL80
     };
-    canvas.fill(
+    canvas.shape(
         b,
+        theme::CONTROL_RADIUS,
         if state.pressed {
             role.pressed
         } else if state.hovered {
@@ -111,27 +112,12 @@ fn tab(
         } else {
             role.fill
         },
-    )?;
-    canvas.frame(
-        b,
-        EDGE,
         if state.focused {
             theme::OUTLINE
         } else {
-            theme::BORDER
+            role.border
         },
     )?;
-    if selected {
-        canvas.fill(
-            [
-                b[0] + canvas.r(EDGE),
-                b[3] - canvas.r(0.5),
-                b[2] - canvas.r(EDGE),
-                b[3] - canvas.r(EDGE),
-            ],
-            theme::SUCCESS_TINT,
-        )?;
-    }
     if label.is_empty() {
         use crate::icons::{self, Icon};
         let icon = match action {

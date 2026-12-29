@@ -4,7 +4,7 @@ use json_ui::Scalar;
 use serde_json::json;
 use ui::mod_panel::{Projection, SurfaceValue};
 
-/// A plain value's scalar; item and projected values are resolved separately.
+/// A plain value's scalar; item, image and projected values are resolved separately.
 pub(crate) fn scalar(value: &SurfaceValue) -> Scalar {
     match value {
         SurfaceValue::Bool(value) => Scalar::Bool(*value),
@@ -12,6 +12,7 @@ pub(crate) fn scalar(value: &SurfaceValue) -> Scalar {
         SurfaceValue::Text(value) => Scalar::Text(value.clone()),
         SurfaceValue::Vector(value) => Scalar::Json(json!(value)),
         SurfaceValue::Item(_) => Scalar::Json(serde_json::Value::Null),
+        SurfaceValue::Image(_) => Scalar::Text(String::new()),
         SurfaceValue::Project(_) => Scalar::Json(json!([0., 0.])),
     }
 }

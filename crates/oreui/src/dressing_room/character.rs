@@ -56,8 +56,12 @@ pub(super) fn draw(
         right,
         details_top - canvas.r(4.2),
     ];
-    canvas.fill(stage, theme::NEUTRAL80.fill)?;
-    canvas.bevel(stage, theme::BEVEL_DARK, theme::BEVEL_LIGHT)?;
+    canvas.shape(
+        stage,
+        theme::PANEL_RADIUS,
+        theme::NEUTRAL80.fill,
+        theme::BORDER,
+    )?;
     let floor_y = stage[3] - canvas.r(1.0);
     let control = [
         left + canvas.r(1.6),
@@ -74,7 +78,7 @@ pub(super) fn draw(
     )?;
     canvas.fill(
         [left, hint_bottom, right, hint_bottom + canvas.r(EDGE)],
-        theme::BEVEL_LIGHT,
+        theme::DIVIDER,
     )?;
     let (name, caption) = if hat_tab {
         let selected = view

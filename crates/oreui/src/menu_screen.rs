@@ -292,7 +292,7 @@ impl Screen for OreUiScreen {
                     canvas.capture_focus = true;
                     let rollback = (canvas.nodes.len(), *canvas.next);
                     for attempt in 0..2 {
-                        character_preview = home::draw(&mut canvas, view, size, portrait)?;
+                        home::draw(&mut canvas, view, size)?;
                         if !scroll_focus::reveal(&mut canvas, scrolls, view) || attempt == 1 {
                             break;
                         }
@@ -306,7 +306,7 @@ impl Screen for OreUiScreen {
                 }
                 MenuScreen::Pause => {
                     canvas.capture_focus = true;
-                    character_preview = pause::draw(&mut canvas, view, size, translate)?;
+                    character_preview = pause::draw(&mut canvas, view, size)?;
                     focus = Some(focus_actions(&canvas));
                 }
                 MenuScreen::DressingRoom => {

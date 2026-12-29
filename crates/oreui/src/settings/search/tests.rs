@@ -571,7 +571,7 @@ fn wrapped_macro_jump_includes_the_label_and_the_key() {
         super::super::draw(
             canvas,
             &view,
-            [560.0, 20000.0],
+            [400.0, 20000.0],
             &|_| None,
             None,
             &mut Default::default(),

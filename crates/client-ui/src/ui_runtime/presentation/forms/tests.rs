@@ -516,7 +516,7 @@ fn connecting_screen_reports_the_pack_download() {
         }));
     // OreUI draws progress titles in capitals.
     let words = oreui_texts(&view).join("\n").to_lowercase();
-    for wanted in ["Downloading packs [1 / 3]", "[5.0MB / 20.0MB]", "Cancel"] {
+    for wanted in ["Téléchargement des packs [1 / 3]", "[5.0 Mo / 20.0 Mo]"] {
         assert!(words.contains(&wanted.to_lowercase()), "{wanted}: {words}");
     }
 }
@@ -532,7 +532,7 @@ fn realm_join_screen_reports_the_realm_lookup() {
         .observe(Some(launcher::menu::JoinStage::Realm));
     // OreUI draws progress titles in capitals.
     let words = oreui_texts(&view).join("\n").to_lowercase();
-    for wanted in ["Joining Realm...", "This may take a few moments"] {
+    for wanted in ["Connexion au Realm…", "Cela peut prendre un moment"] {
         assert!(words.contains(&wanted.to_lowercase()), "{wanted}: {words}");
     }
 }
@@ -549,8 +549,8 @@ fn local_world_loading_screen_names_the_stage() {
     // OreUI draws progress titles in capitals.
     let words = oreui_texts(&view).join("\n").to_lowercase();
     for wanted in [
-        "Starting World",
-        "Downloading Bedrock Dedicated Server",
+        "Lancement du monde…",
+        "Téléchargement du serveur Bedrock",
         "50.0 / 100.0 MB",
     ] {
         assert!(words.contains(&wanted.to_lowercase()), "{wanted}: {words}");

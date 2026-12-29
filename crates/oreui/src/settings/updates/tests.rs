@@ -271,19 +271,13 @@ fn download_bar_stays_inside_its_row() {
         .find(|(b, color)| *color == crate::theme::NEUTRAL100 && b[2] - b[0] > width * 0.5)
         .expect("download bar")
         .0;
-    let row = solids
+    let line = solids
         .iter()
-        .find(|(b, color)| {
-            *color == crate::theme::NEUTRAL.fill
-                && b[0] == 0.0
-                && b[2] == width
-                && b[1] < track[1]
-                && track[3] < b[3]
-        })
-        .expect("download bar inside a row")
+        .find(|(b, color)| *color == crate::theme::BORDER && b[1] > track[1])
+        .expect("the row's closing hairline")
         .0;
     assert!(
-        row[3] - track[3] >= 1.0,
-        "bar touches the row edge: {track:?} in {row:?}"
+        line[1] - track[3] >= 1.0,
+        "bar touches the row edge: {track:?} above {line:?}"
     );
 }

@@ -7,7 +7,7 @@ mod experience;
 pub mod experience_modal;
 pub mod fonts;
 mod hud_surface;
-pub use hud_surface::{ActorAuthority, ProjectedActor, PublishedHudSurface};
+pub use hud_surface::{ActorAuthority, HUD_IMAGE_NAMESPACE, ProjectedActor, PublishedHudSurface};
 mod label_metrics;
 pub use label_metrics::LabelMetrics;
 mod local_player_identity;

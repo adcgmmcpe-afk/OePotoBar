@@ -3,7 +3,6 @@
 use super::super::super::UiPresentationRuntime;
 use oreui::test_support::solids;
 use ui::LoadingStage;
-use ui::oreui_theme as theme;
 use ui_engine::test_support::fixture_font;
 use ui_engine::text_metrics::TextMetrics;
 
@@ -31,31 +30,13 @@ fn world_loading_mutes_busy_backdrops_without_changing_the_connecting_screen() {
         LoadingStage::ChangingDimension,
     ] {
         let nodes = loading(stage, 0.0);
-        let overlay = nodes
-            .iter()
-            .find_map(|node| match node.visual() {
-                ui::UiVisual::Gradient { colors, .. }
-                    if node.bounds().min() == ui::UiPoint::new(0.0, 0.0).unwrap()
-                        && node.bounds().max() == ui::UiPoint::new(1280.0, 720.0).unwrap() =>
-                {
-                    Some(colors)
-                }
-                _ => None,
-            })
-            .expect("world loading dims the full backdrop beneath the status card");
         assert!(
-            overlay
-                .iter()
-                .all(|color| color[3] >= 200 && color[..3].iter().all(|channel| *channel < 50))
-        );
-        let card = solids(&nodes)
-            .into_iter()
-            .find(|(_, color)| *color == theme::NEUTRAL80.fill)
-            .unwrap();
-        assert!(
-            overlay
-                .iter()
-                .all(|color| color[..3].iter().max().unwrap() < &card.1[0])
+            nodes.iter().any(|node| {
+                matches!(node.visual(), ui::UiVisual::Mesh(_))
+                    && node.bounds().min() == ui::UiPoint::new(0.0, 0.0).unwrap()
+                    && node.bounds().max() == ui::UiPoint::new(1280.0, 720.0).unwrap()
+            }),
+            "world loading softens the full backdrop beneath the status"
         );
     }
     assert!(
@@ -66,38 +47,16 @@ fn world_loading_mutes_busy_backdrops_without_changing_the_connecting_screen() {
 }
 
 #[test]
-fn dimension_loading_stays_static_without_an_animated_percentage() {
+fn dimension_loading_sweeps_its_bar_without_a_percentage() {
     let first = loading(LoadingStage::ChangingDimension, 0.0);
     let later = loading(LoadingStage::ChangingDimension, 0.5);
-    assert_eq!(solids(&first), solids(&later));
+    assert_ne!(solids(&first), solids(&later), "the bar sweeps");
+    assert_eq!(solids(&first).len(), solids(&later).len());
     assert!(
         !first
             .iter()
             .any(|node| matches!(node.visual(), ui::UiVisual::RotatedSprite { .. }))
     );
-    assert!(
-        !solids(&first)
-            .iter()
-            .any(|(_, color)| *color == theme::PRIMARY_ROLE.fill)
-    );
-}
-
-#[test]
-fn dimension_loading_uses_a_neutral_backdrop() {
-    let nodes = loading(LoadingStage::ChangingDimension, 0.0);
-    let colors = nodes
-        .iter()
-        .find_map(|node| match node.visual() {
-            ui::UiVisual::Gradient { colors, .. } => Some(colors),
-            _ => None,
-        })
-        .unwrap();
-    for color in colors {
-        assert!(
-            color[..3].iter().max().unwrap() - color[..3].iter().min().unwrap() <= 10,
-            "dimension loading avoids a purple wash: {color:?}"
-        );
-    }
 }
 
 #[test]

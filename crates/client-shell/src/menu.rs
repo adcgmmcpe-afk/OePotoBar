@@ -199,9 +199,26 @@ pub struct ContentMenu {
     /// Mods-tab work for the mod runtime; disclosure toggles apply in place.
     pub mod_actions: Vec<launcher::mods::Action>,
     pub mods: std::sync::Arc<launcher::mods::Snapshot>,
+    /// Set by the pause screen until the mod runtime opens the modules menu.
+    pub modules_requested: ModulesRequest,
     minecraft_import: std::sync::Arc<launcher::minecraft_import::Snapshot>,
     minecraft_import_requests: Vec<launcher_host::minecraft_import::Request>,
     replays: replays::Replays,
+}
+
+/// A request the read-only menu resource can hand over once.
+#[derive(Debug, Default)]
+pub struct ModulesRequest(std::sync::atomic::AtomicBool);
+
+impl ModulesRequest {
+    pub fn set(&self, requested: bool) {
+        self.0
+            .store(requested, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn take(&self) -> bool {
+        self.0.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Session requests raised by menu actions, for the session controller to take.
@@ -710,6 +727,10 @@ impl MenuRuntime {
                 self.show_top();
             }
             MenuAction::PauseResume => self.set_visible(false),
+            MenuAction::PauseModules => {
+                self.content.modules_requested.set(true);
+                self.activate(MenuAction::PauseResume);
+            }
             MenuAction::PauseDisconnect => {
                 self.request_disconnect();
                 self.set_visible(false);

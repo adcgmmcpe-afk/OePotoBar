@@ -751,12 +751,20 @@ fn exercise_server_fields(dpi: f32) {
         h.paste(value);
     }
     h.click(MenuAction::AddSaveConnect);
-    let pending = h
-        .app
-        .world_mut()
-        .resource_mut::<MenuRuntime>()
-        .take_join_intent()
-        .expect("Play queues connection");
+    // A checkout with the core built holds the join while it checks the cached sign-in.
+    let started = std::time::Instant::now();
+    let pending = loop {
+        let mut menu = h.app.world_mut().resource_mut::<MenuRuntime>();
+        if let Some(pending) = menu.take_join_intent() {
+            break pending;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "Play queues connection"
+        );
+        h.app.update();
+        test_time::idle();
+    };
     assert_eq!(pending.address, "localhost:19134");
     let menu = h.app.world().resource::<MenuRuntime>();
     menu.catalog.saves.flush();

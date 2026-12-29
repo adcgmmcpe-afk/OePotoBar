@@ -165,10 +165,18 @@ fn first_launch_title_fits_the_header_and_import_details_have_a_body() {
         unreachable!();
     };
     assert_eq!(layout.line_count(), 1, "the title must fit on one line");
-    let header = crate::test_support::solids(&nodes)
-        .into_iter()
-        .find_map(|(bounds, color)| (color == crate::theme::NEUTRAL.fill).then_some(bounds))
-        .expect("the offer has a header");
+    let drawn = crate::test_support::solids(&nodes);
+    let panel = drawn
+        .iter()
+        .find_map(|(bounds, color)| (*color == crate::theme::NEUTRAL80.fill).then_some(*bounds))
+        .expect("the offer has a panel");
+    let line = drawn
+        .iter()
+        .find_map(|(bounds, color)| {
+            (*color == crate::theme::BORDER && bounds[1] > panel[1]).then_some(bounds[1])
+        })
+        .expect("a hairline closes the header");
+    let header = [panel[0], panel[1], panel[2], line];
     let title_bounds = window_vertical_bounds(&nodes, title);
     assert!(title_bounds[0] >= header[1]);
     assert!(title_bounds[1] <= header[3]);

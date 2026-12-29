@@ -1,7 +1,7 @@
 //! The selected message has its own scrollable view, as in OreUI's message route.
 use super::super::grid::Grid;
 use super::super::motion::Surface;
-use super::super::theme::{BORDER, EDGE, NEUTRAL80};
+use super::super::theme::{BORDER, NEUTRAL80};
 use {
     super::{BODY, Canvas, PaintError, TEXT, TEXT_DIMMER, header, screen_overlay},
     launcher::menu::{InboxItem, MenuAction, MenuView, inbox::Action},
@@ -39,8 +39,7 @@ pub(super) fn draw(
         span[1],
         size[1] - canvas.r(0.8),
     ];
-    canvas.fill(panel, NEUTRAL80.fill)?;
-    canvas.frame(panel, EDGE, BORDER)?;
+    canvas.shape(panel, crate::theme::CONTROL_RADIUS, NEUTRAL80.fill, BORDER)?;
     let bounds = [
         panel[0] + pad,
         panel[1] + pad,

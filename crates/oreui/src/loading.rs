@@ -1,34 +1,38 @@
-//! Timed loading art from the shipped OreUI artwork.
+//! The waiting animation: eight dots that light up in turn.
 
-use super::paint::{Bounds, Canvas};
+use super::{
+    motion::mix,
+    paint::{Bounds, Canvas},
+    plate,
+};
 use ui_engine::engine::screen::PaintError;
 
+const DOTS: usize = 8;
+/// Seconds one turn takes.
+const TURN: f64 = 1.0;
+
 impl Canvas<'_> {
-    /// Draws the current loading frame, or reports that install art is unavailable.
+    /// Draws the animation at the menu clock's time, centred in `bounds`.
     pub(super) fn loading_sprite(&mut self, bounds: Bounds) -> Result<bool, PaintError> {
-        let Some(originals) = self.originals else {
-            return Ok(false);
-        };
-        let duration: u64 = originals
-            .loading_frames
-            .iter()
-            .map(|(_, ms)| u64::from(*ms))
-            .sum();
-        if duration == 0 {
-            return Ok(false);
+        let side = (bounds[2] - bounds[0]).min(bounds[3] - bounds[1]);
+        let centre = [(bounds[0] + bounds[2]) * 0.5, (bounds[1] + bounds[3]) * 0.5];
+        let head = (self.seconds.max(0.0) / TURN).fract() as f32;
+        let half = side * 0.075;
+        for dot in 0..DOTS {
+            let turn = dot as f32 / DOTS as f32;
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+            let at = [centre[0] + cos * side * 0.36, centre[1] + sin * side * 0.36];
+            // Stepped, so the cached shapes are few.
+            let age = ((head - turn).rem_euclid(1.0) * DOTS as f32).floor() / DOTS as f32;
+            let faint = [255, 255, 255, 36];
+            self.rounded(
+                [at[0] - half, at[1] - half, at[0] + half, at[1] + half],
+                half,
+                mix(plate::BLUE, faint, age),
+                [0; 4],
+                1.0,
+            )?;
         }
-        let elapsed = if self.seconds.is_finite() && self.seconds > 0.0 {
-            (self.seconds * 1000.0) % duration as f64
-        } else {
-            0.0
-        };
-        let mut end = 0;
-        for (key, millis) in originals.loading_frames.iter() {
-            end += u64::from(*millis);
-            if elapsed < end as f64 {
-                return self.sprite(key, bounds, [255; 4]);
-            }
-        }
-        Ok(false)
+        Ok(true)
     }
 }

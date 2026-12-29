@@ -688,6 +688,7 @@ pub(super) fn drive_mod(
             });
         label_changed
             | mod_ui.set_hud_surfaces(extension.hud_surfaces())
+            | mod_ui.set_hud_images(extension.hud_images())
             | mod_ui.set_hidden_hud_elements(extension.hosts.hidden_hud_elements())
             | mod_ui.set_gui_scale(extension.hosts.gui_scale())
     });

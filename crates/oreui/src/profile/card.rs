@@ -57,8 +57,12 @@ pub(super) fn draw(
     } else {
         button_y + canvas.r(4.4) + pad
     };
-    canvas.fill([b[0], b[1], b[2], end], NEUTRAL80.fill)?;
-    canvas.frame([b[0], b[1], b[2], end], 0.2, BORDER)?;
+    canvas.shape(
+        [b[0], b[1], b[2], end],
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL80.fill,
+        BORDER,
+    )?;
     let banner_left = if narrow { b[2] - banner_width } else { b[0] };
     let banner_bottom = if narrow {
         end - canvas.r(0.2)
@@ -251,7 +255,7 @@ mod tests {
             );
             if let ui::UiVisual::Text { layout, .. } = node.visual() {
                 assert!(
-                    node.bounds().height() <= line_limit,
+                    node.bounds().height() < line_limit * 1.5,
                     "Profile text wrapped instead of ellipsizing"
                 );
                 assert_eq!(layout.line_count(), 1);

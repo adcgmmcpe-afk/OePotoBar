@@ -1,6 +1,6 @@
 //! Environment-selected component reloads prepare guests, fonts and UI together off-frame.
 
-use super::{ModRuntime, RELOAD_INTERVAL, admission, registration::Retired};
+use super::{ModRuntime, RELOAD_INTERVAL, admission, builtin, registration::Retired};
 use bevy::prelude::*;
 use client_extensions::modding::font;
 use client_shell::ui_resources::UiPresentationResource;
@@ -178,6 +178,11 @@ fn prepare(request: Request, state: &mut WorkerState, now: Instant) -> Option<Up
     let mut packets = None;
     let result = (|| {
         let (bytes, hash, package) = match &request.source.location {
+            mod_host::Source::Component(path)
+                if let Some((bytes, digest)) = builtin::program(path) =>
+            {
+                (bytes, digest, None)
+            }
             mod_host::Source::Component(path) => {
                 let snapshot = state
                     .files
@@ -227,7 +232,7 @@ fn prepare(request: Request, state: &mut WorkerState, now: Instant) -> Option<Up
                 CompiledPacketMod::compile(&bytes, grants).map_err(|error| format!("{error:#}"))?;
             packets = Some(Arc::new(program));
         }
-        let prepared = match &request.source.location {
+        let mut prepared = match &request.source.location {
             mod_host::Source::Component(path) => admission::prepare(
                 path,
                 &bytes,
@@ -247,6 +252,7 @@ fn prepare(request: Request, state: &mut WorkerState, now: Instant) -> Option<Up
                 request.drawing.clone(),
             ),
         }?;
+        builtin::adopt(&mut prepared.host);
         Ok(Some(prepared))
     })();
     match result {

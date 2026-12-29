@@ -22,7 +22,7 @@ pub(super) fn locale_text(key: &str, language: Option<&str>) -> Option<&'static 
 }
 
 /// Returns built-in French settings text for supported localization keys.
-pub(super) fn french_text(key: &str) -> Option<&'static str> {
+pub(in super::super) fn french_text(key: &str) -> Option<&'static str> {
     Some(match key {
         "Restore Video and Appearance settings to their defaults." => {
             "Rétablir les paramètres par défaut de Vidéo et Apparence."

@@ -1,10 +1,10 @@
-//! Settings actions use elevated artwork; compact reset and picker faces use role colours.
+//! Settings actions, compact reset and picker faces use role colours.
 
 use crate::images::{EXTERNAL_LINK_ICON, RESET_ICON};
 
-use super::super::motion::{Kind, mix, opacity};
+use super::super::motion::{Kind, opacity};
 use super::super::paint::{Bounds, Canvas};
-use super::super::theme::{self, BODY, EDGE};
+use super::super::theme::{self, BODY};
 use super::super::widgets::{self, Interaction, Variant};
 use launcher::menu::{MenuAction, MenuView};
 use ui_engine::engine::screen::PaintError;
@@ -49,9 +49,7 @@ pub(super) fn action(
         state,
         action.is_some(),
     )?;
-    let motion = canvas.feedback(state, action.is_some(), false, Kind::Button);
-    let content_top = bounds[1] + canvas.r(ELEVATION) * motion.press;
-    let content_bottom = bounds[3] - canvas.r(ELEVATION) * (1.0 - motion.press);
+    let [_, content_top, _, content_bottom] = bounds;
     let border = canvas.r(if action.is_some() { 0.4 } else { 0.2 });
     let available = (bounds[2] - bounds[0] - 2.0 * (border + canvas.r(2.0))).max(1.0);
     let icon_width = canvas.r(icon_width(action));
@@ -88,7 +86,7 @@ pub(super) fn action(
     Ok(())
 }
 
-/// Returns the visible outer box and its content face for an elevated role control.
+/// Returns the visible outer box and its content face for a role control.
 pub(super) fn procedural_face(
     canvas: &mut Canvas<'_>,
     flow: Bounds,
@@ -102,44 +100,26 @@ pub(super) fn procedural_face(
     };
     let role = canvas.role(role);
     let motion = canvas.feedback(state, enabled, false, Kind::Button);
-    let shadow = canvas.r(ELEVATION) * (1.0 - motion.press);
-    let outer = [flow[0], flow[1] - shadow, flow[2], flow[3]];
-    canvas.fill(outer, role.border)?;
-    let edge = canvas.r(EDGE);
-    let face = [
-        outer[0] + edge,
-        outer[1] + edge,
-        outer[2] - edge,
-        outer[3] - edge - shadow,
-    ];
-    canvas.fill([face[0], face[3], face[2], outer[3] - edge], role.shadow)?;
-    canvas.fill(face, motion.color(role.fill, role.hovered, role.pressed))?;
-    if enabled {
-        let specular = std::array::from_fn::<_, 2, _>(|index| {
-            mix(
-                role.specular[index],
-                role.specular_hovered[index],
-                motion
-                    .hover
-                    .max(motion.press * u8::from(state.hovered) as f32),
-            )
-        });
-        canvas.specular(face, specular[0], specular[1])?;
-    }
+    let outer = [flow[0], flow[1] - canvas.r(ELEVATION), flow[2], flow[3]];
+    canvas.shape(
+        outer,
+        theme::CONTROL_RADIUS,
+        motion.color(role.fill, role.hovered, role.pressed),
+        role.border,
+    )?;
     if motion.focus > 0.0 {
         let outset = canvas.r(0.4);
-        canvas.frame(
+        canvas.ring(
             [
                 outer[0] - outset,
                 outer[1] - outset,
                 outer[2] + outset,
                 outer[3] + outset,
             ],
-            EDGE,
             opacity(theme::OUTLINE, motion.focus),
         )?;
     }
-    Ok((outer, face))
+    Ok((outer, outer))
 }
 
 pub(super) fn binding_reset(

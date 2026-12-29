@@ -162,6 +162,7 @@ impl Instance {
             handler_error: None,
             world_entry: Default::default(),
             continuation: None,
+            whole_frames: false,
             ui_generation: 0,
         })
     }
@@ -240,6 +241,7 @@ impl Instance {
         let mut candidate = candidate?;
         candidate.callback_budget = budget;
         candidate.world_entry = self.world_entry;
+        candidate.whole_frames = self.whole_frames;
         candidate.store.data_mut().exclusive = self.store.data().exclusive.clone();
         candidate.set_text_measure(self.store.data().hud.text.clone());
         candidate.set_server_policy(Arc::clone(self.server_policy()));

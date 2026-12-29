@@ -26,7 +26,6 @@ fn paint(view: &MenuView, gamerpic: Option<IconRef>) -> Vec<ui::UiNode> {
         },
         sprites,
         masks: HashMap::new(),
-        loading_frames: Default::default(),
         animations: Default::default(),
     };
     let font = fixture_font();
@@ -83,7 +82,7 @@ fn signed_in_account_draws_the_actual_gamerpic_with_a_neutral_border() {
 }
 
 #[test]
-fn cached_picture_without_a_signed_in_account_uses_the_unmodified_native_icon() {
+fn cached_picture_without_a_signed_in_account_uses_the_player_symbol() {
     let mut view = MenuView::new(true, "Player".into());
     view.feeds.profile.picture_path = "cached-profile-picture.png".into();
     for auth in [
@@ -93,14 +92,12 @@ fn cached_picture_without_a_signed_in_account_uses_the_unmodified_native_icon() 
     ] {
         view.auth_state = auth;
         let nodes = paint(&view, Some(picture()));
-        assert_eq!(pages(&nodes), [13]);
-        assert!(solids(&nodes).is_empty());
-        assert!(nodes.iter().all(|node| matches!(node.visual(),
-            ui::UiVisual::Sprite { color, .. } if *color == [255; 4])));
+        assert!(pages(&nodes).is_empty(), "no picture before signing in");
+        assert_eq!(solids(&nodes).len(), 1, "the player symbol stands in");
     }
     view.auth_state = AuthState::Authenticated;
     view.feeds.profile.picture_path.clear();
-    assert_eq!(pages(&paint(&view, Some(picture()))), [13]);
+    assert!(pages(&paint(&view, Some(picture()))).is_empty());
 }
 
 #[test]

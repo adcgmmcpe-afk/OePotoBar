@@ -55,6 +55,7 @@ members = [
     "crates/particles",
     "examples/mods/cosmic",
     "examples/mods/combo",
+    "examples/mods/modules",
     "examples/mods/hello",
     "examples/mods/time-changer",
     "examples/mods/render-sample",

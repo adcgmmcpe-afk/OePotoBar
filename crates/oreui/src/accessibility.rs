@@ -9,6 +9,9 @@ impl OreUiScreen {
     /// Refreshes the menu preference, including while a loading screen hides the menu.
     pub fn configure_accessibility(&mut self, settings: &SettingsOptions) {
         self.extra_large_ui = settings.extra_large_ui();
+        self.french = settings
+            .language()
+            .is_some_and(|language| language.starts_with("fr"));
     }
 
     /// Adds one physical GUI pixel per design pixel before the canvas derives rem and text size.

@@ -44,12 +44,12 @@ fn switch_thumb(nodes: &[ui::UiNode], rem: f32) -> Bounds {
     solids(nodes)
         .into_iter()
         .find_map(|(bounds, color)| {
-            (color == theme::SECONDARY.border
-                && (bounds[2] - bounds[0] - 3.2 * rem).abs() < 0.001
-                && (bounds[3] - bounds[1] - 3.2 * rem).abs() < 0.001)
+            ([theme::TEXT, theme::TEXT_DIMMER].contains(&color)
+                && (bounds[2] - bounds[0] - SWITCH_KNOB * rem).abs() < 0.001
+                && (bounds[3] - bounds[1] - SWITCH_KNOB * rem).abs() < 0.001)
                 .then_some(bounds)
         })
-        .expect("the switch paints its fixed-size inner thumb")
+        .expect("the switch paints its fixed-size round knob")
 }
 
 #[test]
@@ -66,7 +66,8 @@ fn interactive_switch_publishes_timed_geometry_without_widening_its_visible_thum
     let last_step = switch_thumb(&nodes, rem);
     let (_, nodes) = animated_switch(&mut transitions, &view, true, 0.250);
     let settled = switch_thumb(&nodes, rem);
-    assert!((start[0] - 100.0).abs() < 0.001);
+    let inset = (3.2 - SWITCH_KNOB) * 0.5 * rem;
+    assert!((start[0] - 100.0 - inset).abs() < 0.001);
     assert!(middle[0] > start[0] && middle[0] < settled[0]);
     assert_eq!(last_step, settled);
     let (_, unchanged) = animated_switch(&mut transitions, &view, true, 500.0);
@@ -77,31 +78,18 @@ fn interactive_switch_publishes_timed_geometry_without_widening_its_visible_thum
 }
 
 #[test]
-fn moving_switch_reveals_both_permanent_rail_glyphs() {
+fn moving_switch_blends_its_rail_into_the_accent() {
     let mut transitions = Transitions::default();
     let mut view = MenuView::new(true, "Player".into());
-    animated_switch(&mut transitions, &view, false, -1.0);
+    let rail = |nodes: &[ui::UiNode]| solids(nodes)[0].1;
+    let (_, off) = animated_switch(&mut transitions, &view, false, -1.0);
+    assert_eq!(rail(&off), RAIL_OFF);
     view.settings.control_activation = Some((MenuAction::SettingsOption(7, 1), 1));
-    let (rem, nodes) = animated_switch(&mut transitions, &view, true, 0.0);
-    let point = [100.0 + 4.5 * rem, 100.0 + 1.05 * rem];
-    let visible = solids(&nodes)
-        .into_iter()
-        .rev()
-        .find_map(|(bounds, color)| {
-            (point[0] >= bounds[0]
-                && point[0] < bounds[2]
-                && point[1] >= bounds[1]
-                && point[1] < bounds[3])
-                .then_some(color)
-        });
-    assert_eq!(visible, Some([36, 36, 37, 255]));
-    view.settings.control_activation = Some((MenuAction::SettingsOption(7, 0), 2));
-    let (_, nodes) = animated_switch(&mut transitions, &view, false, 0.4);
-    assert!(
-        solids(&nodes)
-            .iter()
-            .any(|(_, color)| *color == theme::TEXT)
-    );
+    animated_switch(&mut transitions, &view, true, 0.0);
+    let (_, moving) = animated_switch(&mut transitions, &view, true, 0.03);
+    assert!(![RAIL_OFF, theme::PRIMARY_ROLE.fill].contains(&rail(&moving)));
+    let (_, on) = animated_switch(&mut transitions, &view, true, 0.4);
+    assert_eq!(rail(&on), theme::PRIMARY_ROLE.fill);
 }
 
 #[test]
@@ -118,14 +106,14 @@ fn switch_navigation_press_keeps_identity_after_its_next_value_action_changes() 
     assert!(
         solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.pressed)
+            .any(|(_, color)| *color == theme::TEXT)
     );
     view.hovered = None;
     let (_, nodes) = animated_switch(&mut transitions, &view, true, 0.1);
     assert!(
         solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.pressed)
+            .any(|(_, color)| *color == theme::TEXT)
     );
     animated_switch(&mut transitions, &view, true, 0.1501);
     assert!(!transitions.pressed_switch(MenuAction::SettingsOption(7, 0), 0.1501));
@@ -133,7 +121,7 @@ fn switch_navigation_press_keeps_identity_after_its_next_value_action_changes() 
     assert!(
         !solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.pressed)
+            .any(|(_, color)| *color == theme::TEXT)
     );
 }
 
@@ -171,7 +159,7 @@ fn slider_drag_geometry_retains_full_endpoints_and_clips_only_its_animated_thumb
 }
 
 #[test]
-fn selected_slider_uses_hover_face_without_a_pressed_face() {
+fn selected_slider_keeps_its_highlighted_knob() {
     use super::super::super::{review_tests::paint, test_support::solids};
     let index = launcher::menu::settings_options::SETTINGS_OPTIONS
         .iter()
@@ -193,23 +181,7 @@ fn selected_slider_uses_hover_face_without_a_pressed_face() {
         .unwrap();
     });
     let colors = solids(&nodes);
-    assert!(
-        colors
-            .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.hovered)
-    );
-    assert!(
-        colors
-            .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.specular_hovered[0]),
-        "selection uses the hovered bevel even while Select is pressed"
-    );
-    assert!(
-        !colors
-            .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.specular[1]),
-        "the equal hovered/pressed fill colours cannot distinguish their bevels"
-    );
+    assert!(colors.iter().any(|(_, color)| *color == theme::TEXT));
 }
 
 #[test]
@@ -235,14 +207,14 @@ fn rail_hover_does_not_highlight_the_thumb_but_thumb_hover_does() {
     assert!(
         !solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.hovered)
+            .any(|(_, color)| *color == theme::TEXT)
     );
     view.settings.slider_hovered = Some(7);
     let nodes = draw(&view);
     assert!(
         solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.hovered)
+            .any(|(_, color)| *color == theme::TEXT)
     );
     view.settings.slider_pointer = Some(launcher::menu::view::SettingsSliderPointer {
         option: 8,
@@ -253,7 +225,7 @@ fn rail_hover_does_not_highlight_the_thumb_but_thumb_hover_does() {
     assert!(
         !solids(&nodes)
             .iter()
-            .any(|(_, color)| *color == theme::SECONDARY.hovered)
+            .any(|(_, color)| *color == theme::TEXT)
     );
 }
 

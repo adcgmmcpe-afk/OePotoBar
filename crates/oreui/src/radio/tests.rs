@@ -1,5 +1,5 @@
 use super::*;
-use crate::review_tests::paint;
+use crate::{review_tests::paint, test_support::fills};
 use std::collections::HashMap;
 
 #[test]
@@ -10,13 +10,18 @@ fn radio_selection_fades_its_center_and_face_instead_of_snapping() {
     frame(false, 0.0);
     frame(true, 1.0);
     let middle = frame(true, 1.035);
-    assert!(middle.iter().any(|node| matches!(node.visual(),
-        ui::UiVisual::RotatedSprite { color, .. } if color[..3] == [255; 3]
-            && node.bounds().width() == node.bounds().height()
-            && color[3] > 0 && color[3] < 255)));
+    assert!(middle.iter().any(|node| {
+        node.bounds().width() == node.bounds().height()
+            && fills(node)
+                .iter()
+                .any(|color| color[..3] == [255; 3] && color[3] > 0 && color[3] < 255)
+    }));
     let settled = frame(true, 1.1);
-    assert!(settled.iter().any(|node| matches!(node.visual(),
-        ui::UiVisual::RotatedSprite { color, .. } if *color == theme::PRIMARY_ROLE.fill)));
+    assert!(
+        settled
+            .iter()
+            .any(|node| fills(node).contains(&theme::PRIMARY_ROLE.fill))
+    );
 }
 
 fn animated_radio(
@@ -49,62 +54,23 @@ fn animated_radio(
     nodes
 }
 
-fn covers(node: &ui::UiNode, point: [f32; 2], angle: f32) -> bool {
-    let bounds = node.bounds();
-    let (min, max) = (bounds.min(), bounds.max());
-    let centre = [(min.x() + max.x()) * 0.5, (min.y() + max.y()) * 0.5];
-    let delta = [point[0] - centre[0], point[1] - centre[1]];
-    let local = [
-        delta[0] * angle.cos() + delta[1] * angle.sin(),
-        -delta[0] * angle.sin() + delta[1] * angle.cos(),
-    ];
-    local[0].abs() < (max.x() - min.x()) * 0.5 && local[1].abs() < (max.y() - min.y()) * 0.5
-}
-
 #[test]
-fn radio_rotates_both_specular_layers_at_opposite_corners_even_when_disabled() {
-    let centre = [100.0, 100.0];
-    for enabled in [true, false] {
-        let mut rem = 0.0;
+fn only_an_enabled_checked_radio_takes_the_accent() {
+    for (checked, enabled) in [(true, true), (true, false), (false, true)] {
         let (_, _, nodes) = paint(HashMap::new(), |canvas| {
-            rem = canvas.r(1.0);
-            draw(canvas, centre, true, Interaction::default(), enabled).unwrap();
+            draw(
+                canvas,
+                [100.0, 100.0],
+                checked,
+                Interaction::default(),
+                enabled,
+            )
+            .unwrap();
         });
-        for (local, expected) in [
-            (
-                [0.7, -0.7],
-                vec![theme::NEUTRAL.specular[1], theme::NEUTRAL.specular[0]],
-            ),
-            (
-                [-0.7, 0.7],
-                vec![theme::NEUTRAL.specular[1], theme::NEUTRAL.specular[0]],
-            ),
-            ([-0.7, -0.7], vec![theme::NEUTRAL.specular[0]]),
-            ([0.7, 0.7], vec![theme::NEUTRAL.specular[1]]),
-        ] {
-            let point = [
-                centre[0] + (local[0] - local[1]) * rem * std::f32::consts::FRAC_1_SQRT_2,
-                centre[1] + (local[0] + local[1]) * rem * std::f32::consts::FRAC_1_SQRT_2,
-            ];
-            let layers: Vec<_> = nodes
-                .iter()
-                .filter_map(|node| match node.visual() {
-                    ui::UiVisual::RotatedSprite {
-                        color,
-                        angle_radians,
-                        ..
-                    } if theme::NEUTRAL.specular.contains(color)
-                        && covers(node, point, *angle_radians) =>
-                    {
-                        Some(*color)
-                    }
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(
-                layers, expected,
-                "each rotated corner retains its lighting layers, enabled={enabled}, local={local:?}"
-            );
-        }
+        let accent = nodes
+            .iter()
+            .any(|node| fills(node).contains(&theme::PRIMARY_ROLE.fill));
+        assert_eq!(accent, checked && enabled);
+        assert_eq!(nodes.len(), 1 + usize::from(checked));
     }
 }

@@ -1,7 +1,8 @@
 use super::{
     paint::{Bounds, Canvas},
-    theme::{self, CAPTION, HEADER5, TEXT, TEXT_DIMMER},
-    widgets::{self, Variant},
+    plate::{self, BLUE, Button, CAPTION, DIM, LABEL, WHITE},
+    theme,
+    vector_icons::Symbol,
 };
 use launcher::menu::join_progress;
 use launcher::menu::{MenuAction, MenuView};
@@ -19,54 +20,8 @@ pub(super) struct Progress<'a> {
     pub(super) detail: &'a str,
     pub(super) fraction: Option<f32>,
     pub(super) cancel: Option<MenuAction>,
-    pub(super) indicator: bool,
     pub(super) stage: LoadingStage,
     pub(super) destination: Option<i32>,
-}
-
-impl Progress<'_> {
-    /// Measures the loader and both status labels with the canvas's actual wrapped text metrics.
-    fn status_heights(
-        &self,
-        canvas: &mut Canvas<'_>,
-        width: f32,
-        title: &str,
-    ) -> Result<[f32; 3], PaintError> {
-        let title = canvas.measure_height(title, width, HEADER5)?;
-        let detail = if self.detail.is_empty() {
-            0.0
-        } else {
-            canvas.r(theme::SPACE[1]) + canvas.measure_height(self.detail, width, CAPTION)?
-        };
-        let destination_art = self
-            .destination
-            .is_some_and(|dimension| world::has_destination_art(canvas, dimension));
-        let loader =
-            if destination_art || self.indicator && !self.fraction.is_some_and(f32::is_finite) {
-                canvas.r(6.4)
-            } else {
-                0.0
-            };
-        Ok([title, detail, loader])
-    }
-
-    /// Reserves a pinned track only when the displayed progress is determinate.
-    fn track_area(&self) -> f32 {
-        if self.indicator && self.fraction.is_some_and(f32::is_finite) {
-            theme::LOADING_PROGRESS_AREA
-        } else {
-            0.0
-        }
-    }
-
-    /// Reserves the pinned Cancel control and its separation from the status text.
-    fn footer_area(&self) -> f32 {
-        if self.cancel.is_some() {
-            theme::LOADING_FOOTER_AREA
-        } else {
-            0.0
-        }
-    }
 }
 
 pub(super) fn join(
@@ -75,16 +30,18 @@ pub(super) fn join(
     size: [f32; 2],
     translate: Translate<'_>,
 ) -> Result<(), PaintError> {
-    widgets::screen_overlay(canvas, size)?;
-    let tr = |key: &str, fallback: &str| translated(translate, key, fallback);
+    let tr = |key: &str, fallback: &str| {
+        join_progress::french(key)
+            .map_or_else(|| translated(translate, key, fallback), str::to_owned)
+    };
     let (title, detail, fraction, cancel) = if let Some(local) = &view.local.progress {
         use launcher::local_worlds::Stage;
         (
             tr("progressScreen.title.connectingLocal", "Starting World"),
             if local.detail.is_empty() {
-                local.stage.title().to_owned()
+                stage_title(local.stage).to_owned()
             } else {
-                format!("{}\n{}", local.stage.title(), local.detail)
+                format!("{}\n{}", stage_title(local.stage), local.detail)
             },
             local.fraction,
             (local.stage != Stage::Connecting).then_some(MenuAction::LocalWorld(
@@ -109,186 +66,188 @@ pub(super) fn join(
             detail: &detail,
             fraction,
             cancel,
-            indicator: true,
             stage: LoadingStage::Connecting,
             destination: None,
         },
     )
 }
 
-/// Branding and status share one centered group through every loading stage.
+fn stage_title(stage: launcher::local_worlds::Stage) -> &'static str {
+    use launcher::local_worlds::Stage;
+    match stage {
+        Stage::CheckingDocker => "Vérification de Docker",
+        Stage::PullingImage => "Téléchargement de l'image du serveur",
+        Stage::DownloadingServer => "Téléchargement du serveur Bedrock",
+        Stage::InstallingServer => "Installation du serveur Bedrock",
+        Stage::StartingServer => "Démarrage du monde",
+        Stage::Connecting => "Connexion au monde",
+    }
+}
+
+/// Design pixels from the window's middle to the logo's top, the bar and the status text.
+const LOGO_TOP: f32 = -139.0;
+const BAR_TOP: f32 = 40.0;
+const STATUS_TOP: f32 = 67.0;
+/// Design pixels the bar, the status and Cancel need below the logo's top.
+const LEAST: [f32; 2] = [560.0, 460.0];
+const BAR_HEIGHT: f32 = 6.0;
+const TITLE_GAP: f32 = 6.0;
+
+/// The logo, the bar and the status share one group; Cancel stays at the bottom.
 pub(super) fn draw(
     canvas: &mut Canvas<'_>,
     view: Option<&MenuView>,
     size: [f32; 2],
     progress: &Progress<'_>,
 ) -> Result<(), PaintError> {
-    let margin = canvas.r(2.0).min(size[0] * 0.05).min(size[1] * 0.05);
-    let width = canvas.r(theme::LOADING_WIDTH).min(size[0] - margin * 2.0);
-    let pad = canvas.r(theme::LOADING_PAD).min(width * 0.07);
-    // Non-interactive loading has no scroll input, so its entire status must fit.
-    let scale = if view.is_none() {
-        let status: f32 = progress
-            .status_heights(canvas, width - pad * 2.0, &progress.title.to_uppercase())?
-            .into_iter()
-            .sum();
-        let body = status + canvas.r(progress.track_area() + progress.footer_area());
-        let available = size[1] - margin * 2.0 - pad * 2.0;
-        if body <= available {
-            1.0
-        } else {
-            // Width-clamped padding may stay fixed as the text shrinks; reserve it first.
-            available / (body + canvas.r(theme::EDGE))
-        }
+    if !world::scenery(canvas, size, progress.stage, progress.destination)? {
+        canvas.blurred_scene(size, 22.0, 0.42)?;
+    }
+    let entrance = canvas.begin_entrance(super::motion::Surface::Loading);
+    let u = plate::unit(size, LEAST);
+    let [middle, centre] = [size[0] * 0.5, size[1] * 0.5];
+    canvas.plate_logo([middle, centre + (LOGO_TOP + 49.0) * u], 520.0 * u, u)?;
+    let status = canvas.begin_entrance(status_surface(progress, view));
+    if let Some(dimension) = progress
+        .destination
+        .filter(|dimension| world::has_destination_art(canvas, *dimension))
+    {
+        let [half, bottom] = [22.0 * u, centre + (BAR_TOP - 12.0) * u];
+        world::destination(
+            canvas,
+            [middle - half, bottom - half * 2.0, middle + half, bottom],
+            dimension,
+        )?;
+    }
+    let top = centre + BAR_TOP * u;
+    bar(
+        canvas,
+        [
+            middle - 200.0 * u,
+            top,
+            middle + 200.0 * u,
+            top + BAR_HEIGHT * u,
+        ],
+        progress.fraction,
+        u,
+    )?;
+    let cancel = [
+        middle - 80.0 * u,
+        size[1] - 100.0 * u,
+        middle + 80.0 * u,
+        size[1] - 58.0 * u,
+    ];
+    let action = progress.cancel.zip(view);
+    let bottom = if action.is_some() {
+        cancel[1] - 16.0 * u
     } else {
-        let minimum =
-            pad * 2.0 + canvas.r(HEADER5.line + progress.track_area() + progress.footer_area());
-        ((size[1] - margin * 2.0) / minimum).min(1.0)
+        size[1] - 16.0 * u
     };
-    canvas.with_scale(scale, |canvas| draw_fitted(canvas, view, size, progress))
+    status_text(
+        canvas,
+        view,
+        size,
+        progress,
+        [centre + STATUS_TOP * u, bottom],
+        u,
+    )?;
+    if let Some((action, view)) = action {
+        let button = Button::new("Annuler", Symbol::Cross, action);
+        canvas.plate_button(view, cancel, button, u)?;
+    }
+    canvas.end_entrance(status, size)?;
+    canvas.end_entrance(entrance, size)
 }
 
-/// Draws loading status after fitting its fixed chrome to the available height.
-fn draw_fitted(
+/// The status between `top` and `bottom`. It scrolls when too long, or shrinks where loading
+/// has no input to scroll with.
+fn status_text(
     canvas: &mut Canvas<'_>,
     view: Option<&MenuView>,
     size: [f32; 2],
     progress: &Progress<'_>,
+    [top, bottom]: [f32; 2],
+    u: f32,
 ) -> Result<(), PaintError> {
-    world::backdrop(canvas, size, progress.stage, progress.destination)?;
-    let entrance = canvas.begin_entrance(super::motion::Surface::Loading);
-    let margin = canvas.r(2.0).min(size[0] * 0.05).min(size[1] * 0.05);
-    let width = canvas.r(theme::LOADING_WIDTH).min(size[0] - margin * 2.0);
-    let pad = canvas.r(theme::LOADING_PAD).min(width * 0.07);
-    let inner = width - pad * 2.0;
-    let title = progress.title.to_uppercase();
-    let [mut title_height, mut detail_height, loader_height] =
-        progress.status_heights(canvas, inner, &title)?;
-    let fraction = progress.fraction.filter(|value| value.is_finite());
-    let destination_art = progress
-        .destination
-        .filter(|dimension| world::has_destination_art(canvas, *dimension));
-    let mut body_height = loader_height + title_height + detail_height;
-    let progress_height = canvas.r(progress.track_area());
-    let footer_height = canvas.r(progress.footer_area());
-    let mut logo = canvas.title_artwork.filter(|_| size[1] >= canvas.r(32.0));
-    let logo_size = logo
-        .map(|icon| {
-            let ratio =
-                f32::from(icon.uv[2] - icon.uv[0]) / f32::from((icon.uv[3] - icon.uv[1]).max(1));
-            let w = canvas.r(36.0).min(width * 0.82).min(size[1] * 0.16 * ratio);
-            [w, w / ratio]
-        })
-        .unwrap_or([0.0; 2]);
-    let mut logo_height = if logo.is_some() {
-        logo_size[1] + canvas.r(2.4)
-    } else {
-        0.0
+    let width = (760.0 * u).min(size[0] - 40.0 * u);
+    let left = (size[0] - width) * 0.5;
+    let viewport = [left, top, left + width, bottom.max(top + 1.0)];
+    let room = viewport[3] - viewport[1];
+    let mut scale = 1.0;
+    let (lines, content) = loop {
+        let mut lines = Vec::with_capacity(2);
+        let mut content = 0.0;
+        for (text, size, bold, color) in [
+            (progress.title, LABEL, true, WHITE),
+            (progress.detail, CAPTION, false, DIM),
+        ] {
+            if !text.is_empty() {
+                // The scroll thumb keeps clear of the text on both sides.
+                let layout =
+                    canvas.plain_layout(text, size * u * scale, bold, Some(width - 24.0 * u))?;
+                let height = layout.size_64()[1] as f32 / 64.0;
+                lines.push((layout, content, color));
+                content += height + TITLE_GAP * u * scale;
+            }
+        }
+        if view.is_some() || content <= room || scale < 0.3 {
+            break (lines, content);
+        }
+        scale *= 0.85;
     };
-    if view.is_none()
-        && pad * 2.0 + body_height + progress_height + footer_height + logo_height
-            > size[1] - margin * 2.0
-    {
-        // Branding yields to status when loading has no way to reveal clipped text.
-        logo = None;
-        logo_height = 0.0;
-    }
-    let natural = pad * 2.0 + body_height + progress_height + footer_height;
-    let limit = size[1] - margin * 2.0 - logo_height;
-    // Decided before the subtractions below, whose rounding could otherwise report a
-    // sub-pixel overflow and show a scrollbar on status that fits.
-    let overflows = natural > limit;
-    let height = natural.min(limit);
-    let group_top = (size[1] - height - logo_height) * 0.5;
-    if let Some(icon) = logo {
-        let x = (size[0] - logo_size[0]) * 0.5;
-        canvas.icon_ref(
-            icon,
-            [x, group_top, x + logo_size[0], group_top + logo_size[1]],
-        )?;
-    }
-    let x = (size[0] - width) * 0.5;
-    let y = group_top + logo_height;
-    let bounds = [x, y, x + width, y + height];
-    let status = canvas.begin_entrance(status_surface(progress, view));
-    world::panel(canvas, bounds, progress.stage)?;
-    let left = x + pad;
-    let right = x + width - pad;
-    let body_bottom = bounds[3] - pad - progress_height - footer_height;
-    let viewport = [left, y + pad, right, body_bottom];
-    let content_width = inner - if overflows { canvas.r(1.6) } else { 0.0 };
-    if content_width < inner {
-        [title_height, detail_height, _] =
-            progress.status_heights(canvas, content_width, &title)?;
-        body_height = loader_height + title_height + detail_height;
-    }
     // Status that fits reports exactly the viewport's height, so it never scrolls.
-    let scrolled_height = if overflows {
-        body_height
-    } else {
-        viewport[3] - viewport[1]
-    };
-    let max = (scrolled_height - (viewport[3] - viewport[1])).max(0.0);
+    let content = if content > room { content } else { room };
     if let Some(offset) = canvas.offsets.get_mut("loading_status") {
-        *offset = offset.clamp(0.0, max);
+        *offset = offset.clamp(0.0, content - room);
     }
     let scroll = canvas.begin_scroll("loading_status", viewport)?;
-    let mut at = viewport[1] - scroll.offset;
-    if loader_height > 0.0 {
-        let side = canvas.r(4.8);
-        let cx = (left + right) * 0.5;
-        let bounds = [cx - side * 0.5, at, cx + side * 0.5, at + side];
-        if let Some(dimension) = destination_art {
-            let half_width = canvas.r(4.4).min(content_width * 0.5);
-            world::destination(
-                canvas,
-                [cx - half_width, at, cx + half_width, at + side],
-                dimension,
-            )?;
-        } else {
-            loader(canvas, bounds)?;
+    for (layout, offset, color) in lines {
+        let at = [left + 12.0 * u, top + offset - scroll.offset];
+        canvas.place_text(layout, at, width - 24.0 * u, color, false)?;
+    }
+    canvas.end_scroll(scroll, content)
+}
+
+/// The thin blue bar; unknown progress slides a segment, which claims no percentage.
+fn bar(
+    canvas: &mut Canvas<'_>,
+    b: Bounds,
+    fraction: Option<f32>,
+    u: f32,
+) -> Result<(), PaintError> {
+    let radius = BAR_HEIGHT * 0.5;
+    canvas.rounded(b, radius, [14, 15, 19, 230], [255, 255, 255, 18], u)?;
+    let width = b[2] - b[0];
+    let filled = match fraction.filter(|value| value.is_finite()) {
+        Some(fraction) => {
+            let shown = eased(canvas, fraction.clamp(0.0, 1.0));
+            [b[0], b[1], b[0] + width * shown, b[3]]
         }
-        at += loader_height;
+        None => {
+            let turn = (canvas.seconds.max(0.0) / 2.4).fract() as f32 * std::f32::consts::TAU;
+            let segment = width * 0.28;
+            let left = b[0] + (width - segment) * (0.5 - 0.5 * turn.cos());
+            [left, b[1], left + segment, b[3]]
+        }
+    };
+    if filled[2] <= filled[0] {
+        return Ok(());
     }
-    canvas.centered_wrapped_text(&title, [left, at], content_width, HEADER5, TEXT)?;
-    at += title_height;
-    if detail_height > 0.0 {
-        canvas.centered_wrapped_text(
-            progress.detail,
-            [left, at + canvas.r(theme::SPACE[1])],
-            content_width,
-            CAPTION,
-            TEXT_DIMMER,
-        )?;
-    }
-    canvas.end_scroll(scroll, scrolled_height)?;
-    if progress_height > 0.0 {
-        let at = body_bottom + canvas.r(theme::SPACE[3]);
-        track(
-            canvas,
-            [left, at, right, at + canvas.r(theme::PROGRESS_HEIGHT)],
-            fraction,
-        )?;
-    }
-    if let (Some(action), Some(view)) = (progress.cancel, view) {
-        let button_width = canvas.r(theme::CANCEL_WIDTH).min(inner);
-        let mid = (left + right) * 0.5;
-        widgets::button(
-            canvas,
-            view,
-            [
-                mid - button_width * 0.5,
-                bounds[3] - pad - canvas.r(theme::BUTTON_HEIGHT),
-                mid + button_width * 0.5,
-                bounds[3] - pad,
-            ],
-            Variant::Neutral,
-            "Cancel",
-            Some(action),
-        )?;
-    }
-    canvas.end_entrance(status, size)?;
-    canvas.end_entrance(entrance, size)
+    canvas.rounded(filled, radius, BLUE, [0; 4], u)
+}
+
+/// Moves a determinate bar smoothly to `fraction`.
+fn eased(canvas: &mut Canvas<'_>, fraction: f32) -> f32 {
+    let (surface, seconds) = (canvas.surface, canvas.seconds);
+    canvas
+        .transitions
+        .as_deref_mut()
+        .map_or(fraction, |transitions| {
+            let enabled = transitions.motion.enabled();
+            transitions
+                .progress
+                .sample(surface, fraction, seconds, enabled)
+        })
 }
 
 fn status_surface(progress: &Progress<'_>, view: Option<&MenuView>) -> super::motion::Surface {
@@ -357,17 +316,7 @@ pub(super) fn track(
         .filter(|value| value.is_finite())
         .unwrap_or(0.0)
         .clamp(0.0, 1.0);
-    let fraction = canvas
-        .transitions
-        .as_deref_mut()
-        .map_or(fraction, |transitions| {
-            transitions.progress.sample(
-                canvas.surface,
-                fraction,
-                canvas.seconds,
-                transitions.motion.enabled(),
-            )
-        });
+    let fraction = eased(canvas, fraction);
     let right = inner[0] + (inner[2] - inner[0]) * fraction;
     canvas.fill(
         [inner[0], inner[1], right, inner[3]],

@@ -98,19 +98,52 @@ pub fn png_at(
     seconds: f64,
     resource_pack: Option<&Path>,
 ) -> Result<Vec<u8>, Error> {
-    png_fixture(state, (state.fixture)(), dir, seconds, resource_pack)
+    png_fixture(
+        state,
+        (state.fixture)(),
+        dir,
+        seconds,
+        resource_pack,
+        &HudImages::new(),
+        false,
+    )
 }
 
-/// Renders an authored panel at an explicit animation sample without creating a window.
-pub fn panel_png(
-    panel: ui::mod_panel::Panel,
+/// A mod's HUD images by name.
+pub type HudImages = std::collections::BTreeMap<String, ui::mod_hud::HudImage>;
+
+/// What one mod publishes: a panel, the HUD surface it may embed controls of, or that surface
+/// alone, and the images the surface draws.
+#[derive(Default)]
+pub struct ModOutput {
+    pub panel: Option<ui::mod_panel::Panel>,
+    pub hud: Option<ui::mod_panel::Surface>,
+    pub images: HudImages,
+    /// Keeps uncovered pixels transparent, to lay the output over a picture of the game.
+    pub transparent: bool,
+}
+
+/// Renders a mod's output at an explicit animation sample without creating a window.
+pub fn mod_png(
+    output: ModOutput,
     size: [u32; 2],
     gui_scale: u8,
     seconds: f64,
     dir: &Path,
     resource_pack: Option<&Path>,
 ) -> Result<Vec<u8>, Error> {
-    panel.validate()?;
+    let hud = output.hud.map(Box::new);
+    if let Some(hud) = &hud {
+        hud.validate_hud()?;
+    }
+    let fixture = match (output.panel, hud) {
+        (Some(panel), hud) => {
+            panel.validate()?;
+            Fixture::ModPanel(Box::new(panel), hud, None)
+        }
+        (None, Some(hud)) => Fixture::HudSurface(hud),
+        (None, None) => return Err(Error::Invalid("a panel or HUD surface is required".into())),
+    };
     let state = State {
         name: "mod-panel",
         size,
@@ -119,10 +152,12 @@ pub fn panel_png(
     };
     png_fixture(
         &state,
-        Fixture::ModPanel(Box::new(panel), None, None),
+        fixture,
         dir,
         seconds,
         resource_pack,
+        &output.images,
+        output.transparent,
     )
 }
 
@@ -133,6 +168,8 @@ fn png_fixture(
     dir: &Path,
     seconds: f64,
     resource_pack: Option<&Path>,
+    images: &HudImages,
+    transparent: bool,
 ) -> Result<Vec<u8>, Error> {
     #[cfg(feature = "test-support")]
     if let Fixture::ArmorTrims { trimmed } = &fixture {
@@ -345,6 +382,7 @@ fn png_fixture(
                 surface: &surface,
                 authority: Default::default(),
             }));
+            publish_images(&engine, &mut ui, images);
             // The first paint lays out the root the projection then measures against.
             for _ in 0..2 {
                 frame.nodes.clear();
@@ -388,6 +426,7 @@ fn png_fixture(
                     authority: Default::default(),
                 }));
             }
+            publish_images(&engine, &mut ui, images);
             ui.set_mod_panel(mod_ui::PanelUiOwner::Environment(0), Some(&panel))?;
             ui.set_mod_panel_open(true);
             for now in [0.0, seconds] {
@@ -454,7 +493,7 @@ fn png_fixture(
             });
             cosmetic_icons(&mut artwork, &mut carriers.pages, seconds);
             menu_icons(&view, &mut artwork, &mut carriers.pages)?;
-            let character_page = (view.screen == launcher::menu::MenuScreen::Home)
+            let character_page = (view.screen == launcher::menu::MenuScreen::Pause)
                 .then(|| character::texture(dir, &mut carriers.pages))
                 .transpose()?;
             let mut screen = oreui_screen(first, images);
@@ -727,10 +766,16 @@ fn png_fixture(
     let mut canvas = Canvas::new(state.size[0], state.size[1]);
     canvas.draw(&list, |page| carriers.pages.get(usize::from(page)));
     let mut pixels = canvas.into_rgba();
-    if show_panorama {
-        panorama::composite(&mut pixels, state.size, &carriers.ui)?;
+    let backdrop = list.batches.iter().find_map(|batch| {
+        (batch.blend == ui::UiBlendMode::Backdrop).then(|| {
+            let first = list.indices[batch.index_range.start as usize] as usize;
+            render_api::UiBackdropPaint::from_overlay(list.vertices[first].overlay_color)
+        })
+    });
+    if show_panorama || menu && backdrop.is_some() {
+        panorama::composite(&mut pixels, state.size, &carriers.ui, backdrop)?;
     }
-    if !menu {
+    if !menu && !transparent {
         // An anonymous backdrop makes transparent in-world UI visible in an ordinary image viewer.
         for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = f32::from(pixel[3]) / 255.0;
@@ -777,6 +822,23 @@ fn json_engine(carriers: &carriers::Carriers) -> Result<FormEngine, Error> {
         (carriers.pages.len() + ui_engine::pages::SERVER_UI_PAGE) as u16,
     );
     Ok(engine)
+}
+
+/// Installs the images a HUD surface may bind before it paints.
+fn publish_images(engine: &FormEngine, ui: &mut mod_ui::ModUi, images: &HudImages) {
+    ui.set_hud_images(std::iter::once((
+        mod_ui::PanelUiOwner::Environment(0),
+        images,
+    )));
+    let mut atlas = engine.textures.lock();
+    atlas.set_client_rasters(mod_ui::HUD_IMAGE_NAMESPACE, ui.hud_images());
+    if let Ok(logo) = image::load_from_memory(launcher::branding::TITLE) {
+        let logo = logo.into_rgba8();
+        let size = logo.dimensions().into();
+        if let Some(halves) = ui_engine::atlas::client_logo(size, &logo) {
+            atlas.set_client_logo(&halves);
+        }
+    }
 }
 
 /// Loads only a custom panel's referenced pack images through the shared atlas input path.

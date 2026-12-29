@@ -2,7 +2,6 @@
 //! solid buttons (elevated, dropping 0.4rem when pressed), panels, dividers,
 //! list rows, modal menu items, solid tabs, text fields and segmented controls.
 
-mod art;
 mod choice;
 pub(super) use choice::{choice, choice_focus, choice_height, choice_min_width};
 mod wrapped;
@@ -12,11 +11,11 @@ use super::icons::{self, Icon};
 use super::motion::{Kind, mix, opacity};
 use super::paint::{Bounds, Canvas};
 use super::theme::{
-    BEVEL_DARK, BEVEL_LIGHT, BODY, BORDER, Bundle, CAPTION, DESTRUCTIVE, DISABLED, EDGE,
-    FIELD_CARET, FIELD_PLACEHOLDER, HEADER_HEIGHT, HEADER_STRIP, HEADER5, MENU_DESTRUCTIVE,
-    MENU_ITEM, MENU_ITEM_DISABLED, MENU_NEUTRAL, MENU_SECONDARY, MENU_SPECULAR_ACTIVE, NEUTRAL,
-    NEUTRAL20, NEUTRAL80, NEUTRAL90, NEUTRAL100, OUTLINE, OVERLAY_SCREEN, PRIMARY_BUTTON,
-    PRIMARY_ROLE, Rgba, Role, SECONDARY, SECONDARY_BUTTON, TEXT, TEXT_DIMMER, TEXT_DIMMEST, Type,
+    ACCENT, ACTIVE, BODY, BORDER, Bundle, CAPTION, CONTROL_RADIUS, DESTRUCTIVE, DISABLED, DIVIDER,
+    EDGE, FIELD_CARET, FIELD_PLACEHOLDER, HEADER_HEIGHT, HEADER_STRIP, HEADER5, MENU_DESTRUCTIVE,
+    MENU_ITEM, MENU_ITEM_DISABLED, MENU_NEUTRAL, MENU_SECONDARY, NEUTRAL, NEUTRAL20, NEUTRAL80,
+    NEUTRAL90, NEUTRAL100, OUTLINE, PANEL_RADIUS, PRIMARY_BUTTON, Rgba, Role, SECONDARY,
+    SECONDARY_BUTTON, TEXT, TEXT_DIMMER, TEXT_DIMMEST, Type,
 };
 use launcher::menu::{MenuAction, MenuView};
 use ui::IconRef;
@@ -25,6 +24,8 @@ use ui_engine::engine::screen::PaintError;
 
 /// Standard height in rem of the fixed route tab row.
 pub(super) const TAB_HEIGHT: f32 = 4.8;
+/// Corner radius of a small tag, in rem.
+const TAG_RADIUS: f32 = 0.5;
 /// How far a focused row's outline sits outside the row, in rem.
 pub(super) const FOCUS_RING: f32 = 0.4;
 
@@ -66,7 +67,7 @@ impl Variant {
     /// Resolves the button palette used by its face, label and accompanying artwork.
     pub(super) fn role(self, bundle: Bundle) -> Role {
         match (bundle, self) {
-            (_, Self::Hero | Self::Primary) => PRIMARY_ROLE,
+            (_, Self::Hero | Self::Primary) => ACTIVE,
             (Bundle::Menus, Self::Secondary) => MENU_SECONDARY,
             (Bundle::Menus, Self::Neutral) => MENU_NEUTRAL,
             (Bundle::Menus, Self::Destructive) => MENU_DESTRUCTIVE,
@@ -84,9 +85,9 @@ impl Variant {
     }
 }
 
-/// The dimming overlay every OreUI screen draws over the world or panorama.
+/// The blurred, dimmed scene every OreUI screen draws over the world or panorama.
 pub(super) fn screen_overlay(canvas: &mut Canvas<'_>, size: [f32; 2]) -> Result<(), PaintError> {
-    canvas.overlay(size, OVERLAY_SCREEN)
+    canvas.blurred_scene(size, 18.0, 0.5)
 }
 
 /// The light header bar with an optional back button; returns its bottom edge.
@@ -98,32 +99,26 @@ pub(super) fn header(
     back: Option<MenuAction>,
 ) -> Result<f32, PaintError> {
     let role = canvas.role(NEUTRAL20);
-    let row = canvas.r(4.4);
-    let strip = canvas.r(0.4);
-    canvas.fill([0.0, 0.0, width, row], role.fill)?;
-    canvas.bevel([0.0, 0.0, width, row], role.specular[0], role.specular[1])?;
-    canvas.fill([0.0, row, width, row + strip], HEADER_STRIP)?;
-    canvas.fill(
-        [0.0, row + strip, width, row + strip + canvas.r(EDGE)],
-        BEVEL_DARK,
-    )?;
+    let bottom = canvas.r(HEADER_HEIGHT);
+    canvas.fill([0.0, 0.0, width, bottom], role.fill)?;
+    canvas.fill([0.0, bottom, width, bottom + canvas.r(EDGE)], HEADER_STRIP)?;
     let pad = canvas.r(6.0);
     canvas.text_centred(
         title,
-        [pad, 0.0, width - pad, row],
+        [pad, 0.0, width - pad, bottom],
         HEADER5,
         role.text,
         false,
     )?;
     if let Some(action) = back {
-        let inset = canvas.r(EDGE);
-        let button = [inset, inset, inset + canvas.r(4.0), row - inset];
+        let inset = (bottom - canvas.r(4.0)) * 0.5;
+        let button = [inset, inset, inset + canvas.r(4.0), bottom - inset];
         let state = Interaction::of(view, Some(action));
         let motion = canvas.feedback(state, true, false, Kind::Surface);
         let fill = motion.color(role.fill, role.hovered, role.pressed);
-        canvas.fill(button, fill)?;
+        canvas.shape(button, CONTROL_RADIUS, fill, [0; 4])?;
         if state.focused {
-            canvas.frame(button, EDGE, role.text)?;
+            canvas.ring(button, OUTLINE)?;
         }
         let [texel_w, texel_h] = Icon::ArrowBack.texels();
         let texel = canvas.r(EDGE);
@@ -137,7 +132,7 @@ pub(super) fn header(
     Ok(canvas.r(HEADER_HEIGHT) + canvas.r(EDGE))
 }
 
-/// A solid, elevated button: the face drops 0.4rem into its shadow strip when pressed.
+/// A flat rounded button that lightens on hover and darkens while pressed.
 pub(super) fn button(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
@@ -154,8 +149,7 @@ pub(super) fn button(
     Ok(())
 }
 
-/// A solid button's art in `state`; the caller owns its hit area. The one-texel outline
-/// wraps the face and its 0.4rem shadow strip; a focused button adds a ring just outside it.
+/// A button's face in `state`; the caller owns its hit area. Focus adds a ring just outside it.
 pub(super) fn button_face(
     canvas: &mut Canvas<'_>,
     b: Bounds,
@@ -165,13 +159,7 @@ pub(super) fn button_face(
     enabled: bool,
 ) -> Result<(), PaintError> {
     let (face, text) = button_art(canvas, b, variant, state, enabled)?;
-    canvas.text_centred(
-        label,
-        face,
-        variant.label(),
-        text,
-        matches!(variant, Variant::Hero) && enabled,
-    )
+    canvas.text_centred(label, face, variant.label(), text, false)
 }
 
 /// A solid button showing `icon` instead of a label.
@@ -207,72 +195,24 @@ fn button_art(
     };
     let role = canvas.role(role);
     let motion = canvas.feedback(state, enabled, false, Kind::Button);
-    // Menus art draws pressed and (unhovered) focused faces from their own nine-slices.
-    let active = if canvas.bundle == Bundle::Menus {
-        motion.press + (1.0 - motion.press) * motion.focus * (1.0 - motion.hover)
-    } else {
-        0.0
-    };
-    let edge = canvas.r(EDGE);
-    let shadow = canvas.r(super::theme::BUTTON_DEPTH) * (1.0 - motion.press);
-    let outer = [
-        b[0],
-        b[1] + canvas.r(super::theme::BUTTON_DEPTH) * motion.press,
-        b[2],
-        b[3],
-    ];
-    let content = [outer[0], outer[1], outer[2], outer[3] - shadow];
-    if art::elevated_motion(canvas, b, variant, state, enabled, motion)? {
-        return Ok((content, role.text));
-    }
-    canvas.fill(
-        outer,
-        mix(role.border, canvas.appearance.surface(BORDER), active),
-    )?;
-    let inner = [
-        outer[0] + edge,
-        outer[1] + edge,
-        outer[2] - edge,
-        outer[3] - edge,
-    ];
-    let face = [inner[0], inner[1], inner[2], inner[3] - shadow];
-    canvas.fill([face[0], face[3], face[2], inner[3]], role.shadow)?;
     let fill = motion.color(role.fill, role.hovered, role.pressed);
-    canvas.fill(face, fill)?;
-    let [top, bottom] = std::array::from_fn(|index| {
-        mix(
-            mix(
-                role.specular[index],
-                role.specular_hovered[index],
-                motion.hover,
-            ),
-            MENU_SPECULAR_ACTIVE[index],
-            active,
-        )
-    });
-    canvas.specular(face, top, bottom)?;
+    canvas.shape(b, CONTROL_RADIUS, fill, role.border)?;
     if motion.focus > 0.0 {
-        canvas.frame(
-            [
-                outer[0] - edge,
-                outer[1] - edge,
-                outer[2] + edge,
-                outer[3] + edge,
-            ],
-            EDGE,
+        let outset = canvas.r(FOCUS_RING);
+        canvas.ring(
+            [b[0] - outset, b[1] - outset, b[2] + outset, b[3] + outset],
             opacity(OUTLINE, motion.focus),
         )?;
     }
-    Ok((content, role.text))
+    Ok((b, role.text))
 }
 
-/// A neutral80 panel with the dark one-texel border.
+/// A rounded neutral80 panel with a hairline border.
 pub(super) fn panel(canvas: &mut Canvas<'_>, b: Bounds) -> Result<(), PaintError> {
-    canvas.fill(b, NEUTRAL80.fill)?;
-    canvas.frame(b, EDGE, BORDER)
+    canvas.shape(b, PANEL_RADIUS, NEUTRAL80.fill, BORDER)
 }
 
-/// A one-texel divider with reversed bevel edges.
+/// A hairline divider.
 pub(super) fn divider(
     canvas: &mut Canvas<'_>,
     left: f32,
@@ -280,46 +220,10 @@ pub(super) fn divider(
     y: f32,
 ) -> Result<(), PaintError> {
     let w = canvas.r(EDGE) * 0.5;
-    canvas.fill([left, y, right, y + w], BEVEL_DARK)?;
-    canvas.fill([left, y + w, right, y + w * 2.0], BEVEL_LIGHT)
+    canvas.fill([left, y, right, y + w], DIVIDER)
 }
 
-/// A bevelled face: its fill and the translucent top-left and bottom-right edges over it.
-struct Bevel {
-    fill: Rgba,
-    edges: [Rgba; 2],
-}
-
-/// List rows take the neutral bevel; tabs the neutral speculars.
-const ROW_IDLE: Bevel = Bevel {
-    fill: NEUTRAL.fill,
-    edges: [BEVEL_LIGHT, BEVEL_DARK],
-};
-/// A bevelled face inside a dark border; `front` adds the lower front face strip.
-fn bevelled(
-    canvas: &mut Canvas<'_>,
-    b: Bounds,
-    bevel: &Bevel,
-    front: bool,
-) -> Result<(), PaintError> {
-    canvas.fill(b, BORDER)?;
-    let edge = canvas.r(EDGE);
-    let inner = [b[0] + edge, b[1] + edge, b[2] - edge, b[3] - edge];
-    let face = if front {
-        let strip = canvas.r(0.4);
-        canvas.fill(
-            [inner[0], inner[3] - strip, inner[2], inner[3]],
-            NEUTRAL80.fill,
-        )?;
-        [inner[0], inner[1], inner[2], inner[3] - strip]
-    } else {
-        inner
-    };
-    canvas.fill(face, bevel.fill)?;
-    canvas.specular(face, bevel.edges[0], bevel.edges[1])
-}
-
-/// A world or server list row: a bevelled action face that lightens on hover.
+/// A world or server list row: a rounded action face that lightens on hover.
 pub(super) fn row(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
@@ -330,20 +234,21 @@ pub(super) fn row(
     let state = canvas.interaction(view, action);
     let motion = canvas.feedback(state, action.is_some(), selected, Kind::Surface);
     let role = canvas.role(NEUTRAL);
-    let bevel = Bevel {
-        fill: mix(
-            motion.color(role.fill, role.hovered, role.pressed),
-            role.hovered,
-            motion.selected * (1.0 - motion.press),
-        ),
-        ..ROW_IDLE
-    };
-    bevelled(canvas, b, &bevel, false)?;
+    let fill = mix(
+        motion.color(role.fill, role.hovered, role.pressed),
+        role.hovered,
+        motion.selected * (1.0 - motion.press),
+    );
+    canvas.shape(
+        b,
+        CONTROL_RADIUS,
+        fill,
+        mix(BORDER, ACCENT, motion.selected),
+    )?;
     if motion.focus > 0.0 {
         let ring = canvas.r(FOCUS_RING);
-        canvas.frame(
+        canvas.ring(
             [b[0] - ring, b[1] - ring, b[2] + ring, b[3] + ring],
-            EDGE,
             opacity(OUTLINE, motion.focus),
         )?;
     }
@@ -364,7 +269,7 @@ pub(super) struct MenuItem<'a> {
     pub(super) action: Option<MenuAction>,
 }
 
-/// A 4.8rem modal menu item, bordered above and at the sides (the list closes the bottom):
+/// A 4.8rem modal menu item, filled while selected or hovered:
 /// a 2.4rem picture, the label, and a check at the right while selected.
 pub(super) fn menu_item(
     canvas: &mut Canvas<'_>,
@@ -382,12 +287,17 @@ pub(super) fn menu_item(
     };
     let role = canvas.role(role);
     let edge = canvas.r(EDGE);
-    canvas.fill(b, role.border)?;
-    let face = [b[0] + edge, b[1] + edge, b[2] - edge, b[3]];
-    let fill = motion.color(role.fill, role.hovered, role.pressed);
-    canvas.fill(face, fill)?;
+    let inset = canvas.r(0.4);
+    let face = [b[0] + inset, b[1] + edge, b[2] - inset, b[3] - edge];
+    let idle = if item.selected { role.fill } else { [0; 4] };
+    canvas.shape(
+        face,
+        CONTROL_RADIUS,
+        motion.color(idle, role.hovered, role.pressed),
+        [0; 4],
+    )?;
     if motion.focus > 0.0 {
-        canvas.frame(face, EDGE, opacity(OUTLINE, motion.focus))?;
+        canvas.ring(face, opacity(OUTLINE, motion.focus))?;
     }
     let pad = canvas.r(1.6);
     let middle = (face[1] + face[3]) * 0.5;
@@ -430,8 +340,7 @@ pub(super) fn menu_item(
     Ok(())
 }
 
-/// The bevelled tab bar: raised tabs with a front face; the selected one sits
-/// 0.4rem lower, darker, with a white indicator under its centre.
+/// A row of flat rounded tabs; the selected one takes the accent colour.
 pub(super) fn tabs(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
@@ -442,82 +351,40 @@ pub(super) fn tabs(
     if labels.is_empty() {
         return Ok(());
     }
-    let role = canvas.role(NEUTRAL);
-    let overlap = canvas.r(EDGE);
-    let width = (b[2] - b[0] + overlap * (labels.len() - 1) as f32) / labels.len() as f32;
-    let mut focus_rings = Vec::new();
+    let idle = canvas.role(NEUTRAL80);
+    let gap = canvas.r(0.4);
+    let width = (b[2] - b[0] - gap * (labels.len() - 1) as f32) / labels.len() as f32;
     for (index, (label, action)) in labels.iter().enumerate() {
-        let left = b[0] + (width - overlap) * index as f32;
+        let left = b[0] + (width + gap) * index as f32;
         let cell = [left, b[1], left + width, b[3]];
         let state = canvas.interaction(view, *action);
         let motion = canvas.feedback(state, true, index == selected, Kind::Tab);
-        let down = motion.depression();
-        let face = [cell[0], cell[1] + canvas.r(0.4) * down, cell[2], cell[3]];
-        let strip = canvas.r(0.4) * (1.0 - down);
-        canvas.fill(face, BORDER)?;
-        let edge = canvas.r(EDGE);
-        let inner = [
-            face[0] + edge,
-            face[1] + edge,
-            face[2] - edge,
-            face[3] - edge,
-        ];
-        let front = [inner[0], inner[1], inner[2], inner[3] - strip];
-        canvas.fill([inner[0], front[3], inner[2], inner[3]], NEUTRAL80.fill)?;
-        canvas.fill(
-            front,
+        canvas.shape(
+            cell,
+            CONTROL_RADIUS,
             mix(
-                motion.color(role.fill, role.hovered, role.pressed),
-                role.pressed,
+                motion.color(idle.fill, idle.hovered, idle.pressed),
+                ACTIVE.fill,
                 motion.selected,
             ),
-        )?;
-        canvas.specular(front, role.specular[0], role.specular[1])?;
-        let indicator = canvas.r(4.8).min(face[2] - face[0]);
-        let centre = (face[0] + face[2]) * 0.5;
-        canvas.fill(
-            [
-                centre - indicator * 0.5,
-                face[3],
-                centre + indicator * 0.5,
-                face[3] + edge,
-            ],
-            opacity(OUTLINE, motion.selected),
+            mix(BORDER, ACTIVE.border, motion.selected),
         )?;
         if motion.focus > 0.0 && index != selected {
-            focus_rings.push((
-                [
-                    cell[0] - overlap,
-                    cell[1] - overlap,
-                    cell[2] + overlap,
-                    cell[3] + overlap,
-                ],
-                motion.focus,
-            ));
+            canvas.ring(cell, opacity(OUTLINE, motion.focus))?;
         }
-        canvas.text_centred(
-            label,
-            [face[0], face[1], face[2], face[3] - strip],
-            BODY,
-            NEUTRAL.text,
-            false,
-        )?;
+        canvas.text_centred(label, cell, BODY, NEUTRAL.text, false)?;
         if index != selected
             && let Some(action) = action
         {
             canvas.hit(*action, cell)?;
         }
     }
-    for (bounds, alpha) in focus_rings {
-        canvas.frame(bounds, EDGE, opacity(OUTLINE, alpha))?;
-    }
     Ok(())
 }
 
-/// The translucent side menu panel with its border.
+/// The side menu panel with its border.
 pub(super) fn side_menu(canvas: &mut Canvas<'_>, b: Bounds) -> Result<(), PaintError> {
-    canvas.fill(b, [0, 0, 0, 153])?;
-    canvas.frame(b, EDGE, BORDER)
+    canvas.shape(b, PANEL_RADIUS, NEUTRAL80.fill, BORDER)
 }
 
 /// A side-menu section label (bottom-aligned caption over a divider); returns its bottom.
@@ -574,10 +441,10 @@ pub(super) fn tag(
     fill: Rgba,
     text: Rgba,
 ) -> Result<f32, PaintError> {
-    let pad = canvas.r(0.4);
+    let pad = canvas.r(0.6);
     let width = canvas.measure(label, BODY)? + pad * 2.0;
     let b = [at[0], at[1], at[0] + width, at[1] + canvas.r(2.0)];
-    canvas.fill(b, fill)?;
+    canvas.shape(b, TAG_RADIUS, fill, [0; 4])?;
     canvas.text(label, [b[0] + pad, b[1]], width, BODY, text, false)?;
     Ok(b[2])
 }
@@ -666,12 +533,10 @@ fn field(
     let mut state = canvas.interaction(view, action);
     state.focused |= focused;
     let motion = canvas.feedback(state, action.is_some(), false, Kind::Field);
-    canvas.fill(b, BORDER)?;
     let edge = canvas.r(EDGE);
-    let face = [b[0] + edge, b[1] + edge, b[2] - edge, b[3] - edge];
     let fill = canvas.appearance.surface(fill);
     let hovered = canvas.role(NEUTRAL80).hovered;
-    canvas.fill(face, mix(fill, hovered, motion.hover))?;
+    canvas.shape(b, CONTROL_RADIUS, mix(fill, hovered, motion.hover), BORDER)?;
     let mut left = b[0] + canvas.r(1.4);
     if let Some(icon) = leading {
         super::icons::draw(
@@ -690,7 +555,10 @@ fn field(
         TEXT
     };
     let viewport = [left, b[1], left + width - edge, b[3]];
-    let mut line = canvas.editable_line(value, placeholder, viewport, BODY)?;
+    canvas.verbatim = !value.is_empty();
+    let line = canvas.editable_line(value, placeholder, viewport, BODY);
+    canvas.verbatim = false;
+    let mut line = line?;
     let target = if focused {
         line.caret(value, view.caret.byte)
     } else {
@@ -736,9 +604,8 @@ fn field(
     canvas.end_clip(clip);
     if motion.focus > 0.0 {
         let ring = if focused { 0.0 } else { canvas.r(0.4) };
-        canvas.frame(
+        canvas.ring(
             [b[0] - ring, b[1] - ring, b[2] + ring, b[3] + ring],
-            EDGE,
             opacity(OUTLINE, motion.focus),
         )?;
     }
@@ -770,7 +637,7 @@ fn field(
     Ok(())
 }
 
-/// Native choices keep the selected cell green and lowered, with fixed input targets.
+/// Choices keep the selected cell in the accent colour, with fixed input targets.
 pub(super) fn segmented(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
@@ -809,7 +676,6 @@ pub(super) fn segmented(
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::theme::{MENU_SECONDARY, MENU_SPECULAR_ACTIVE};
     use super::super::{review_tests::paint, test_support::solids};
     use super::*;
 
@@ -832,98 +698,41 @@ mod tests {
     }
 
     #[test]
-    fn menus_secondary_outline_wraps_face_and_shadow_in_black() {
-        let (fills, rem) = face(Bundle::Menus, Interaction::default(), true);
-        let [w, h, e, s] = [40.0 * rem, 4.4 * rem, EDGE * rem, 0.4 * rem];
-        assert!(
-            has(&fills, MENU_SECONDARY.border, [0.0, 0.0, w, h]),
-            "{fills:?}"
-        );
-        assert!(has(
-            &fills,
-            MENU_SECONDARY.shadow,
-            [e, h - e - s, w - e, h - e]
-        ));
-        assert!(has(&fills, MENU_SECONDARY.fill, [e, e, w - e, h - e - s]));
-        assert!(has(
-            &fills,
-            MENU_SECONDARY.specular[0],
-            [e, e, w - e, e * 2.0]
-        ));
+    fn a_button_is_one_flat_shape_with_its_role_border() {
+        for (bundle, role) in [
+            (Bundle::Menus, MENU_SECONDARY),
+            (Bundle::Gameplay, SECONDARY),
+        ] {
+            let (fills, rem) = face(bundle, Interaction::default(), true);
+            let b = [0.0, 0.0, 40.0 * rem, 4.4 * rem];
+            assert!(has(&fills, role.border, b), "{fills:?}");
+            assert!(has(&fills, role.fill, b), "{fills:?}");
+            assert_eq!(fills.len(), 2);
+        }
     }
 
     #[test]
-    fn pressed_menus_face_drops_into_its_shadow_with_the_active_art() {
+    fn pressing_or_disabling_a_button_recolours_it_in_place() {
         let pressed = Interaction {
             pressed: true,
             ..Interaction::default()
         };
         let (fills, rem) = face(Bundle::Menus, pressed, true);
-        let [w, h, e, s] = [40.0 * rem, 4.4 * rem, EDGE * rem, 0.4 * rem];
-        assert!(has(&fills, BORDER, [0.0, s, w, h]), "{fills:?}");
-        assert!(has(
-            &fills,
-            MENU_SECONDARY.pressed,
-            [e, s + e, w - e, h - e]
-        ));
-        assert!(has(
-            &fills,
-            MENU_SPECULAR_ACTIVE[0],
-            [e, s + e, w - e, s + e * 2.0]
-        ));
-        assert!(!fills.iter().any(|(_, c)| *c == MENU_SECONDARY.shadow));
+        let b = [0.0, 0.0, 40.0 * rem, 4.4 * rem];
+        assert!(has(&fills, MENU_SECONDARY.pressed, b), "{fills:?}");
+        let (fills, _) = face(Bundle::Menus, pressed, false);
+        assert!(has(&fills, DISABLED.border, b), "{fills:?}");
+        assert!(has(&fills, DISABLED.fill, b), "{fills:?}");
     }
 
     #[test]
-    fn disabled_face_has_its_own_outline_and_shadow_without_speculars() {
-        let (fills, rem) = face(Bundle::Menus, Interaction::default(), false);
-        let [w, h] = [40.0 * rem, 4.4 * rem];
-        assert!(has(&fills, DISABLED.border, [0.0, 0.0, w, h]));
-        assert!(fills.iter().any(|(_, c)| *c == DISABLED.shadow));
-        assert!(fills.iter().all(|(_, c)| c[3] == 255), "{fills:?}");
-    }
-
-    #[test]
-    fn gameplay_secondary_keeps_the_role_table_art() {
-        let (fills, rem) = face(Bundle::Gameplay, Interaction::default(), true);
-        let [w, h, e] = [40.0 * rem, 4.4 * rem, EDGE * rem];
-        assert!(has(&fills, BORDER, [0.0, 0.0, w, h]));
-        assert!(has(&fills, SECONDARY.specular[0], [e, e, w - e, e * 2.0]));
-    }
-
-    #[test]
-    fn focus_ring_hugs_the_outline() {
+    fn focus_ring_surrounds_the_button() {
         let focused = Interaction {
             focused: true,
             ..Interaction::default()
         };
         let (fills, rem) = face(Bundle::Menus, focused, true);
-        let [w, e] = [40.0 * rem, EDGE * rem];
-        assert!(has(&fills, OUTLINE, [-e, -e, w + e, 0.0]), "{fills:?}");
-    }
-
-    #[test]
-    fn specular_corners_blend_both_edges() {
-        let (top, bottom) = ([255, 0, 0, 51], [0, 0, 255, 26]);
-        let mut e = 0.0;
-        let (_, _, nodes) = paint(HashMap::new(), |canvas| {
-            e = canvas.r(EDGE);
-            canvas
-                .specular([0.0, 0.0, 100.0, 100.0], top, bottom)
-                .unwrap();
-        });
-        let fills = solids(&nodes);
-        let covers = |color: Rgba, [x, y]: [f32; 2]| {
-            fills
-                .iter()
-                .any(|(b, c)| *c == color && b[0] <= x && x < b[2] && b[1] <= y && y < b[3])
-        };
-        let half = e * 0.5;
-        for corner in [[100.0 - half, half], [half, 100.0 - half]] {
-            assert!(covers(top, corner) && covers(bottom, corner), "{corner:?}");
-        }
-        assert!(covers(top, [half, half]) && !covers(bottom, [half, half]));
-        let far = [100.0 - half, 100.0 - half];
-        assert!(covers(bottom, far) && !covers(top, far));
+        let [w, h, r] = [40.0 * rem, 4.4 * rem, FOCUS_RING * rem];
+        assert!(has(&fills, OUTLINE, [-r, -r, w + r, h + r]), "{fills:?}");
     }
 }

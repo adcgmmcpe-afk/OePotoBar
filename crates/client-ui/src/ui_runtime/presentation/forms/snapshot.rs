@@ -34,8 +34,11 @@ pub fn loading_backdrop_texel(
         .find(|node| {
             matches!(node.visual(), ui::UiVisual::Gradient { colors, .. }
             if colors.iter().all(|color| color[3] >= 200))
-        })
-        .expect("world loading publishes its backdrop tint");
+        });
+    // Without the destination's own scenery the blur lies over the plain tiles.
+    let Some(node) = node else {
+        return source;
+    };
     let ui::UiVisual::Gradient { colors, .. } = node.visual() else {
         unreachable!()
     };

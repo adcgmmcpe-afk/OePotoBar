@@ -5,7 +5,49 @@ use super::*;
 /// Reserved texture for the host local player portrait, including its hat layer; it is its own namespace.
 pub const LOCAL_PLAYER_HEAD: &str = "client-raster:local-player-head";
 
+/// Reserved textures for the left and right half of the client's own logo, which a pack's title
+/// cannot replace. The whole logo is wider than an atlas page.
+pub const CLIENT_LOGO: [&str; 2] = [
+    "client-raster:client-logo/left",
+    "client-raster:client-logo/right",
+];
+const CLIENT_LOGO_NAMESPACE: &str = "client-raster:client-logo/";
+
+/// Cuts an RGBA logo into the halves [`CLIENT_LOGO`] names; none when it does not fit.
+pub fn client_logo([width, height]: [u32; 2], rgba: &[u8]) -> Option<[UiTexturePage; 2]> {
+    let half = width as usize / 2 * 4;
+    if half == 0 || rgba.len() != width as usize * height as usize * 4 {
+        return None;
+    }
+    let cut = |from: usize| {
+        let pixels: Vec<u8> = rgba
+            .chunks_exact(width as usize * 4)
+            .flat_map(|row| &row[from..from + half])
+            .copied()
+            .collect();
+        UiTexturePage::owned([width / 2, height], pixels.into()).ok()
+    };
+    Some([cut(0)?, cut(half)?])
+}
+
 impl ServerAtlas {
+    /// Installs the halves of the client's logo; the same pixels do no work.
+    pub fn set_client_logo(&mut self, halves: &[UiTexturePage; 2]) {
+        if CLIENT_LOGO.iter().zip(halves).all(|(key, half)| {
+            self.client_rasters
+                .get(*key)
+                .is_some_and(|old| old.identity() == half.identity())
+        }) {
+            return;
+        }
+        let images = CLIENT_LOGO
+            .iter()
+            .zip(halves)
+            .map(|(key, half)| ((*key).to_owned(), half.clone()))
+            .collect();
+        self.set_client_rasters(CLIENT_LOGO_NAMESPACE, &images);
+    }
+
     /// Updates the single host-owned local head without replacing other painters' rasters.
     pub fn set_local_player_head(&mut self, image: Option<&UiTexturePage>) {
         let previous = self.client_rasters.get(LOCAL_PLAYER_HEAD);
@@ -155,6 +197,21 @@ mod tests {
             "client-raster:test".into(),
             UiTexturePage::owned([8; 2], vec![color; 8 * 8 * 4].into()).unwrap(),
         )])
+    }
+
+    /// Both halves fit the atlas and hold the pixels of their side.
+    #[test]
+    fn a_wide_logo_is_drawn_from_two_halves() {
+        let row: Vec<u8> = (0..400u32)
+            .flat_map(|x| [if x < 200 { 10 } else { 20 }, 0, 0, 255])
+            .collect();
+        let halves = client_logo([400, 3], &row.repeat(3)).unwrap();
+        assert!(halves[0].pixels().chunks(4).all(|pixel| pixel[0] == 10));
+        assert!(halves[1].pixels().chunks(4).all(|pixel| pixel[0] == 20));
+        let mut atlas = ServerAtlas::new(&[], None, 1);
+        atlas.set_client_logo(&halves);
+        atlas.require(CLIENT_LOGO);
+        assert!(CLIENT_LOGO.iter().all(|key| atlas.placement(key).is_some()));
     }
 
     #[test]

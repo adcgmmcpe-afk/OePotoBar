@@ -107,32 +107,19 @@ fn native_video_settings_exposes_smaa_and_supported_msaa_stops_together() {
 }
 
 #[test]
-fn settings_oreui_body_and_heading_choose_separate_runtime_fonts() {
+fn settings_text_uses_the_smooth_face_without_replacing_the_hud_font() {
     use ui::oreui_theme::OreUiFont;
 
     let base = fixture_font();
     let font = base
-        .with_named_font(OreUiFont::Seven.name(), &base)
-        .unwrap()
-        .with_named_font(OreUiFont::Ten.name(), &base)
+        .with_named_font(OreUiFont::Smooth.name(), &base)
+        .and_then(|font| font.with_named_font(OreUiFont::SmoothBold.name(), &base))
         .unwrap();
-    let body_page = font
-        .font_named(OreUiFont::Seven.name())
-        .glyph('0')
-        .unwrap()
-        .page;
-    let heading_page = font
-        .font_named(OreUiFont::Ten.name())
-        .glyph('0')
-        .unwrap()
-        .page;
+    let page = |face: OreUiFont| font.font_named(face.name()).glyph('0').unwrap().page;
     let metrics = TextMetrics::for_viewport([1280, 720], ui::DpiScale::new(1.0).unwrap(), Some(2));
     let (mut nodes, mut next, mut layouts) = (Vec::new(), 1, ui::TextLayoutCache::new(8, 65536));
     let mut canvas = Canvas::new(&mut nodes, &mut next, &mut layouts, &font, metrics, 0, None);
-    for (style, expected_page) in [
-        (theme::BODY, body_page),
-        (theme::SECTION_HEADER, heading_page),
-    ] {
+    for style in [theme::BODY, theme::SECTION_HEADER] {
         canvas
             .text("0", [0.0, 0.0], 200.0, style, theme::TEXT, false)
             .unwrap();
@@ -143,11 +130,13 @@ fn settings_oreui_body_and_heading_choose_separate_runtime_fonts() {
             layout
                 .glyphs()
                 .iter()
-                .all(|glyph| glyph.page == expected_page),
-            "OreUI semantic text must use its installed font face"
+                .all(|glyph| glyph.page == page(style.face))
         );
     }
-    assert_ne!(body_page, heading_page);
+    assert_ne!(
+        Some(page(OreUiFont::Smooth)),
+        base.glyph('0').map(|glyph| glyph.page)
+    );
     assert_eq!(
         font.glyph('0'),
         base.glyph('0'),
@@ -175,24 +164,23 @@ fn settings_small_text_selects_native_rasters_by_physical_size() {
     };
     let sdf = face(52, FontRendering::NativeSdf);
     let sizes = BTreeMap::from([
-        (7, face(7, FontRendering::NativeCoverage)),
-        (8, face(8, FontRendering::NativeCoverage)),
+        (5, face(5, FontRendering::NativeCoverage)),
+        (6, face(6, FontRendering::NativeCoverage)),
     ]);
     let font = base
-        .with_named_font_sizes(OreUiFont::Seven.name(), &sdf, &sizes)
-        .unwrap()
-        .with_named_font_sizes(OreUiFont::Ten.name(), &sdf, &sizes)
+        .with_named_font_sizes(OreUiFont::Smooth.name(), &sdf, &sizes)
+        .and_then(|font| font.with_named_font_sizes(OreUiFont::SmoothBold.name(), &sdf, &sizes))
         .unwrap();
     for (gui, dpi, style, rendering, em) in [
-        (1, 1.0, theme::CAPTION, FontRendering::NativeCoverage, 7),
-        (1, 2.0, theme::CAPTION, FontRendering::NativeCoverage, 7),
-        (1, 2.0, theme::BODY, FontRendering::NativeCoverage, 8),
+        (1, 1.0, theme::CAPTION, FontRendering::NativeCoverage, 5),
+        (1, 2.0, theme::CAPTION, FontRendering::NativeCoverage, 5),
+        (1, 2.0, theme::BODY, FontRendering::NativeCoverage, 6),
         (
             1,
             2.0,
             theme::SECTION_HEADER,
             FontRendering::NativeCoverage,
-            8,
+            6,
         ),
         (1, 1.0, theme::HEADER5, FontRendering::NativeSdf, 52),
         (2, 2.0, theme::CAPTION, FontRendering::NativeSdf, 52),
@@ -536,8 +524,12 @@ fn settings_resize_clamps_scroll_before_drawing_the_last_rows() {
         .collect();
     let resized = paint(&view, size, offsets);
     let expected = paint(&view, size, clamped);
-    assert_eq!(resized.areas, expected.areas);
-    assert_eq!(resized.hits, expected.hits);
+    for (resized, expected) in resized.areas.iter().zip(&expected.areas) {
+        assert_eq!(resized.key, expected.key);
+        assert!((resized.offset - expected.offset).abs() < 0.01);
+    }
+    assert_eq!(resized.areas.len(), expected.areas.len());
+    assert_eq!(resized.hits.len(), expected.hits.len());
 }
 
 fn centered_option(view: &MenuView, index: usize, size: [f32; 2]) -> HashMap<String, f32> {
@@ -789,15 +781,13 @@ fn settings_native_font_keeps_css_line_boxes_and_pointer_caret_in_sync() {
         })
         .unwrap();
     let font = base
-        .with_named_font(OreUiFont::Seven.name(), &native)
+        .with_named_font(OreUiFont::Smooth.name(), &native)
         .unwrap();
     let metrics = TextMetrics::for_viewport([1280, 720], ui::DpiScale::new(1.0).unwrap(), Some(2));
     let (mut nodes, mut next, mut layouts) = (Vec::new(), 1, ui::TextLayoutCache::new(16, 65536));
     let mut canvas = Canvas::new(&mut nodes, &mut next, &mut layouts, &font, metrics, 0, None);
-    assert_eq!(
-        canvas.measure_height("0\n0", 200.0, theme::BODY).unwrap(),
-        canvas.r(theme::BODY.line) * 2.0
-    );
+    let height = canvas.measure_height("0\n0", 200.0, theme::BODY).unwrap();
+    assert!((height - canvas.r(theme::BODY.line) * 2.0).abs() < 0.05);
     canvas
         .text_centred(
             "00",

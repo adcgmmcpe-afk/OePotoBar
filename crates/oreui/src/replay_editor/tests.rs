@@ -58,10 +58,12 @@ fn inside(rect: &UiRect, [width, height]: [f32; 2]) -> bool {
 }
 
 fn overlaps(a: &UiRect, b: &UiRect) -> bool {
-    a.min().x() < b.max().x()
-        && b.min().x() < a.max().x()
-        && a.min().y() < b.max().y()
-        && b.min().y() < a.max().y()
+    // Neighbours share an edge up to float rounding.
+    let less = |low: f32, high: f32| low + 0.01 < high;
+    less(a.min().x(), b.max().x())
+        && less(b.min().x(), a.max().x())
+        && less(a.min().y(), b.max().y())
+        && less(b.min().y(), a.max().y())
 }
 
 fn assert_layout(size: [f32; 2], extra_large: bool) {
@@ -97,7 +99,7 @@ fn every_control_stays_on_screen_without_overlapping() {
 
 #[test]
 fn stacked_transport_controls_sit_in_the_middle_of_the_window() {
-    let size = [400.0, 250.0];
+    let size = [320.0, 240.0];
     let hits = hits(&editor(), size);
     let bounds = |wanted: EditorAction| {
         let (_, rect) = hits

@@ -201,8 +201,9 @@ fn surface(
     action: Option<MenuAction>,
 ) -> Result<(), PaintError> {
     let interaction = Interaction::of(view, action);
-    canvas.fill(
+    canvas.shape(
         b,
+        crate::theme::CONTROL_RADIUS,
         if interaction.pressed {
             NEUTRAL.pressed
         } else if interaction.hovered {
@@ -210,8 +211,8 @@ fn surface(
         } else {
             NEUTRAL.fill
         },
+        BORDER,
     )?;
-    canvas.frame(b, 0.2, BORDER)?;
     if interaction.focused {
         canvas.frame(b, 0.2, TEXT)?;
     }

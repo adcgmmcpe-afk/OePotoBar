@@ -49,6 +49,38 @@ pub(super) fn home() -> Fixture {
     Fixture::Menu(Box::new(menu(MenuScreen::Home, &[])))
 }
 
+/// The play screens of a signed-in player at the size they were designed for.
+fn designed(screen: MenuScreen) -> launcher::menu::MenuView {
+    let mut view = menu(screen, &[]);
+    view.replays = Default::default();
+    view.navigation_focus_visible = false;
+    view.auth_state = launcher::menu::auth::AuthState::Authenticated;
+    view.feeds.profile.gamertag = "Player76".into();
+    view.over_world = screen == MenuScreen::Pause;
+    view
+}
+
+pub(super) fn designed_home() -> Fixture {
+    Fixture::Menu(Box::new(designed(MenuScreen::Home)))
+}
+
+pub(super) fn designed_pause() -> Fixture {
+    Fixture::Menu(Box::new(designed(MenuScreen::Pause)))
+}
+
+/// A join downloading its packs.
+pub(super) fn designed_join() -> Fixture {
+    let mut view = designed(MenuScreen::Home);
+    view.connecting = true;
+    view.feeds.join.stage = launcher::menu::JoinStage::Packs {
+        done: 2,
+        total: 3,
+        received_bytes: 62 << 20,
+        total_bytes: 100 << 20,
+    };
+    Fixture::Menu(Box::new(view))
+}
+
 pub(super) fn library() -> Fixture {
     Fixture::Menu(Box::new(saved()))
 }

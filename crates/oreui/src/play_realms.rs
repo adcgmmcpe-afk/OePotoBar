@@ -116,8 +116,12 @@ pub(super) fn draw(
     canvas.end_scroll(scroll, content)?;
     let [left, right] = grid.span(details_span.0, details_span.1);
     let panel = [left, body[1], right, body[3]];
-    canvas.fill(panel, NEUTRAL80.fill)?;
-    canvas.frame(panel, 0.2, [0x1e, 0x1e, 0x1f, 255])?;
+    canvas.shape(
+        panel,
+        crate::theme::CONTROL_RADIUS,
+        NEUTRAL80.fill,
+        [0x1e, 0x1e, 0x1f, 255],
+    )?;
     let Some(index) = selected.or(first) else {
         canvas.text_centred(
             "No Realms yet",

@@ -98,6 +98,11 @@ impl ModHost {
         self.instance.hud_surface()
     }
 
+    /// The committed HUD images by name, which image bindings of the HUD surface draw.
+    pub fn hud_images(&self) -> &std::collections::BTreeMap<String, ui::mod_hud::HudImage> {
+        self.instance.hud_images()
+    }
+
     /// Vanilla HUD elements the committed output hides.
     pub fn hidden_hud_elements(&self) -> ui::mod_hud::HiddenElements {
         if self.is_active() {

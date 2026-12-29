@@ -26,6 +26,16 @@ pub enum SurfaceValue {
     /// point the host projects every frame to an `[x, y]` GUI offset from the root's top
     /// left, with a bool `<name>_visible` companion.
     Project(ProjectValue),
+    /// `{"image":name}`: the publishing mod's own HUD image of that name, bound as `#texture`.
+    /// A missing image draws nothing.
+    Image(ImageValue),
+}
+
+/// The wire form of an image value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageValue {
+    pub image: String,
 }
 
 /// The wire wrapper of an item value.
@@ -90,6 +100,7 @@ impl SurfaceValue {
             }
             Self::Item(ItemValue { item }) => item.valid(),
             Self::Project(ProjectValue { project, .. }) => project.valid(),
+            Self::Image(ImageValue { image }) => super::identifier(image),
         };
         if valid {
             Ok(())

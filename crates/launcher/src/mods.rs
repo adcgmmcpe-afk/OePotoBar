@@ -77,7 +77,7 @@ impl Permission {
     /// Adds the gameplay warning to the short name when the capability requires it.
     pub fn label(&self) -> String {
         if self.sensitive {
-            format!("⚠ {}", self.name)
+            format!("! {}", self.name)
         } else {
             self.name.clone()
         }
@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(item.permission_order(false), [1, 3]);
         assert_eq!(item.permission_order(true), [1, 3, 0, 2]);
         assert_eq!(item.requested_counts(), (1, 2));
-        assert_eq!(item.permissions[1].label(), "⚠ Permission 1");
+        assert_eq!(item.permissions[1].label(), "! Permission 1");
         assert_eq!(item.permissions[0].label(), "Permission 0");
         item.permissions[1].applicable = false;
         assert_eq!(item.permission_order(true), [3, 0, 2]);

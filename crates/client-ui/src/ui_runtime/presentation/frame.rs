@@ -80,6 +80,7 @@ impl UiPresentationRuntime {
             .observe_session_items(runtime.session_items());
         self.observe_server_ui(runtime.server_ui());
         self.publish_local_player_identity(runtime.session_id());
+        self.publish_mod_images();
         session_glyphs::observe(self, Some(runtime.session_glyphs()));
         // Install artwork before any screen resolves its pixel UVs.
         if self.menu.menu_artwork_loader.poll() {

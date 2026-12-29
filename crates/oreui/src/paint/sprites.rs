@@ -1,9 +1,20 @@
 //! Native artwork preserves original corners while its edges and center stretch.
 
 use super::{Bounds, Canvas, PaintError, Rgba, UiVisual};
-use crate::images::OreUiSprite;
+use crate::{images::OreUiSprite, vector_icons::Symbol};
 
 impl Canvas<'_> {
+    /// Draws the smooth icon standing in for `key`, centred in `b`; false when it has none.
+    fn image_symbol(&mut self, key: &str, b: Bounds, color: Rgba) -> Result<bool, PaintError> {
+        let Some((symbol, own)) = Symbol::of_image(key) else {
+            return Ok(false);
+        };
+        let side = symbol.side(b);
+        let centre = [(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5];
+        self.symbol(symbol, centre, side, own.unwrap_or(color))?;
+        Ok(true)
+    }
+
     fn native_sprite(&self, key: &str) -> Option<(u16, OreUiSprite)> {
         let originals = self.originals?;
         let key = originals
@@ -39,6 +50,9 @@ impl Canvas<'_> {
         b: Bounds,
         color: Rgba,
     ) -> Result<bool, PaintError> {
+        if self.image_symbol(key, b, color)? {
+            return Ok(true);
+        }
         let Some((texture_page, sprite)) = self.native_sprite(key) else {
             return Ok(false);
         };
@@ -59,6 +73,9 @@ impl Canvas<'_> {
         key: &str,
         bounds: Bounds,
     ) -> Result<bool, PaintError> {
+        if self.image_symbol(key, bounds, crate::plate::DIM)? {
+            return Ok(true);
+        }
         let Some((texture_page, sprite)) = self.native_sprite(key) else {
             return Ok(false);
         };
@@ -116,6 +133,10 @@ impl Canvas<'_> {
         frame: u16,
         frames: u16,
     ) -> Result<bool, PaintError> {
+        // The pixel glint only fits the pixel icons.
+        if key == crate::images::SETTINGS_ICON_HIGHLIGHT_IMAGE {
+            return Ok(true);
+        }
         let Some((texture_page, sprite)) = self.native_sprite(key) else {
             return Ok(false);
         };
@@ -154,6 +175,12 @@ impl Canvas<'_> {
         color: Rgba,
         angle_radians: f32,
     ) -> Result<bool, PaintError> {
+        if let Some((symbol, _)) = Symbol::of_image(key) {
+            let side = symbol.side(b);
+            let centre = [(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5];
+            self.symbol(symbol.turned(angle_radians), centre, side, color)?;
+            return Ok(true);
+        }
         let Some(originals) = self.originals else {
             return Ok(false);
         };
@@ -180,60 +207,6 @@ impl Canvas<'_> {
         self.push(b, visual)?;
         Ok(true)
     }
-
-    /// Source slices are top/right/bottom/left pixels; destination border widths are rem.
-    pub(in super::super) fn nine_slice(
-        &mut self,
-        key: &str,
-        b: Bounds,
-        slices: [u16; 4],
-        widths: [f32; 4],
-        fill: bool,
-        color: Rgba,
-    ) -> Result<bool, PaintError> {
-        let Some((texture_page, sprite)) = self.native_sprite(key) else {
-            return Ok(false);
-        };
-        let [left, top, right, bottom] = sprite.bounds;
-        let [t, r, d, l] = slices;
-        if l + r > right - left || t + d > bottom - top {
-            return Ok(false);
-        }
-        let [mut t, mut r, mut d, mut l] = widths.map(|width| self.r(width).max(0.0));
-        let scale_x = ((b[2] - b[0]) / (l + r).max(f32::EPSILON)).min(1.0);
-        let scale_y = ((b[3] - b[1]) / (t + d).max(f32::EPSILON)).min(1.0);
-        l *= scale_x;
-        r *= scale_x;
-        t *= scale_y;
-        d *= scale_y;
-        let xs = [b[0], b[0] + l, b[2] - r, b[2]];
-        let ys = [b[1], b[1] + t, b[3] - d, b[3]];
-        let us = [left, left + slices[3], right - slices[1], right];
-        let vs = [top, top + slices[0], bottom - slices[2], bottom];
-        for y in 0..3 {
-            for x in 0..3 {
-                if !fill && x == 1 && y == 1 {
-                    continue;
-                }
-                if xs[x + 1] <= xs[x]
-                    || ys[y + 1] <= ys[y]
-                    || us[x + 1] <= us[x]
-                    || vs[y + 1] <= vs[y]
-                {
-                    continue;
-                }
-                self.push(
-                    [xs[x], ys[y], xs[x + 1], ys[y + 1]],
-                    UiVisual::Sprite {
-                        texture_page,
-                        uv: [us[x], vs[y], us[x + 1], vs[y + 1]],
-                        color,
-                    },
-                )?;
-            }
-        }
-        Ok(true)
-    }
 }
 
 #[cfg(test)]
@@ -246,7 +219,7 @@ mod tests {
     use ui_engine::text_metrics::TextMetrics;
 
     #[test]
-    fn native_nine_slice_preserves_corner_texels_and_mask_role_color() {
+    fn masked_sprite_keeps_the_role_color_under_canvas_opacity() {
         let sprite = OreUiSprite {
             page: 1,
             bounds: [3, 4, 15, 16],
@@ -268,7 +241,6 @@ mod tests {
                     ..sprite
                 },
             )]),
-            loading_frames: Default::default(),
             animations: Default::default(),
         };
         let font = fixture_font();
@@ -283,18 +255,6 @@ mod tests {
             metrics,
             0,
             Some(&originals),
-        );
-        assert!(
-            canvas
-                .nine_slice(
-                    "native",
-                    [0.0, 0.0, 100.0, 80.0],
-                    [2, 2, 4, 2],
-                    [0.4, 0.4, 0.8, 0.4],
-                    true,
-                    [255; 4]
-                )
-                .unwrap()
         );
         canvas.alpha = 0.5;
         assert!(
@@ -313,9 +273,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(sprites.len(), 10);
-        assert_eq!(sprites[0], (11, [3, 4, 5, 6], [255; 4]));
-        assert_eq!(sprites[8], (11, [13, 12, 15, 16], [255; 4]));
-        assert_eq!(sprites[9], (11, [20, 30, 32, 42], [153, 153, 153, 100]));
+        assert_eq!(sprites, [(11, [20, 30, 32, 42], [153, 153, 153, 100])]);
     }
 }

@@ -37,6 +37,8 @@ pub(super) struct PanelInput<'w> {
     reserved: Option<ResMut<'w, super::ReservedControls>>,
 }
 
+/// The key the modules menu sees when the pause screen opens it; no keyboard has it.
+const MODULES_KEY: &str = "OpenModules";
 pub(super) const POINTER_BUTTONS: [(MouseButton, &str); 3] = [
     (MouseButton::Left, "MouseLeft"),
     (MouseButton::Right, "MouseRight"),
@@ -268,7 +270,7 @@ pub(super) fn prepare_mod_input(
             .cloned()
             .map(|key| PanelSample::Key((key, None, false, Default::default()))),
     );
-    let raw_key_presses: Vec<_> = panel_keys
+    let mut raw_key_presses: Vec<_> = panel_keys
         .iter()
         .filter_map(PanelSample::key)
         .filter(|(key, _, repeat, _)| !repeat && key != TEXT_INPUT)
@@ -536,6 +538,17 @@ pub(super) fn prepare_mod_input(
         panel_ui(&mut presentation).cancel_mod_panel_edit();
     }
     let mut pressed = pointer_pressed;
+    if focused
+        && !absorbed
+        && menu
+            .as_deref()
+            .is_some_and(|menu| menu.content.modules_requested.take())
+    {
+        raw_key_presses.push(mod_api::panel_input::Key {
+            key: MODULES_KEY.into(),
+            text: None,
+        });
+    }
     let mut events = Vec::new();
     for sample in panel_keys {
         let Some((key, text, repeat, modifiers)) =

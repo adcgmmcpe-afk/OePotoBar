@@ -8,9 +8,7 @@ use launcher::local_worlds::world::{Difficulty, Generator};
 
 use super::grid::{Grid, space};
 use super::paint::{Bounds, Canvas};
-use super::theme::{
-    BODY, BORDER, CAPTION, DESTRUCTIVE, EDGE, SECONDARY_BUTTON, TEXT, TEXT_DIMMER, TEXT_DIMMEST,
-};
+use super::theme::{BODY, CAPTION, DESTRUCTIVE, SECONDARY_BUTTON, TEXT, TEXT_DIMMER, TEXT_DIMMEST};
 use super::widgets::{
     Variant, button, header, panel, row, screen_overlay, segmented, text_field_on_panel,
 };
@@ -117,6 +115,7 @@ pub(super) fn draw(
         view.local.tab
     )
     .to_ascii_lowercase();
+    panel(canvas, [content[0], top, content[1], bottom])?;
     let scroll = canvas.begin_scroll(&key, [content[0], top, content[1], bottom])?;
     let entrance = canvas.begin_entrance(super::motion::Surface::WorldTab(route, view.local.tab));
     let area = [content[0], top - scroll.offset, content[1], bottom];
@@ -136,7 +135,6 @@ pub(super) fn draw(
             caption(canvas, "Not available yet", inner, inner[1])
         })?,
     };
-    canvas.frame([content[0], area[1], content[1], end], EDGE, BORDER)?;
     canvas.end_entrance(entrance, size)?;
     canvas.end_scroll(scroll, end - area[1])
 }

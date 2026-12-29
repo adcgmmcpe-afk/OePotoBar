@@ -24,8 +24,8 @@ use static_templates::{acyclic, authored, bound_expansion, local_reference, reso
 pub use transition::{MAX_TRANSITION_SECONDS, SurfaceTransition, TransitionEasing};
 use value::bounded;
 pub use value::{
-    ActorPoint, ItemValue, PROJECTED_VISIBLE_SUFFIX, ProjectValue, Projection, SurfaceItem,
-    SurfaceValue, WorldPoint, projected_visible_name,
+    ActorPoint, ImageValue, ItemValue, PROJECTED_VISIBLE_SUFFIX, ProjectValue, Projection,
+    SurfaceItem, SurfaceValue, WorldPoint, projected_visible_name,
 };
 
 /// Draws the item an `{"item":..}` value bound to `#item_renderer_data` names.
@@ -479,7 +479,7 @@ pub(crate) fn binding_name(name: &str) -> bool {
 }
 
 /// Restricts names to an unambiguous local identifier.
-pub(crate) fn identifier(name: &str) -> bool {
+pub fn identifier(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_BINDING_NAME_BYTES
         && name

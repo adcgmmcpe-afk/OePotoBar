@@ -20,7 +20,6 @@ use super::menu_sounds::MenuSounds;
 use crate::ui_runtime::UiRuntime;
 use ui_engine::engine::screen::{PaintFrame, Screen, Translate};
 use ui_engine::text_metrics::TextMetrics;
-use ui_engine::textures::TITLE_KEY;
 
 impl UiPresentationRuntime {
     /// Draws an owned OreUI route, including the owner's menu design extensions.
@@ -50,17 +49,10 @@ impl UiPresentationRuntime {
             view.settings_options.value(SettingId::ScreenAnimations) != 0,
             self.time.clock.seconds(),
         );
-        let title_artwork = if screen == MenuScreen::Home && !progress {
-            self.home_title_icon()
-        } else if progress || screen == MenuScreen::Pause {
-            if self.engine.is_some() {
-                self.title_icon(&self.menu.menu_artwork.refs)
-            } else {
-                self.menu.menu_artwork.refs.get(TITLE_KEY).copied()
-            }
-        } else {
-            None
-        };
+        // The client's own brand: a server's pack never replaces it.
+        let title_artwork = (progress || matches!(screen, MenuScreen::Home | MenuScreen::Pause))
+            .then(|| self.home_title_icon())
+            .flatten();
         let input = MenuInput {
             view,
             size,
@@ -363,7 +355,7 @@ impl UiPresentationRuntime {
         metrics: TextMetrics,
         size: [f32; 2],
     ) -> Result<(), UiPresentationError> {
-        let title_artwork = self.title_icon(&self.menu.menu_artwork.refs);
+        let title_artwork = self.home_title_icon();
         let destination_icon = (stage == LoadingStage::ChangingDimension)
             .then(|| {
                 oreui::images::dimensions::destination(self.hud.hud_frame.dimension)

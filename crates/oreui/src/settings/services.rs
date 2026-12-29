@@ -158,7 +158,7 @@ fn storage(content: &mut Content<'_, '_>) -> Result<(), PaintError> {
             &category_title,
             &description,
             if view.storage.expanded[category_index] {
-                "−"
+                "-"
             } else {
                 "+"
             },

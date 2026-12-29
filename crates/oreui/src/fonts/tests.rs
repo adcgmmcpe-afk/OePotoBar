@@ -57,28 +57,21 @@ fn faces_stay_uninstalled_without_their_sans_fallback() {
 #[test]
 fn theme_roles_resolve_shipped_faces_without_a_game_install() {
     let base = fixture_font();
-    let seven = (*base).clone().with_linear_sampling();
-    let ten = (*base)
-        .clone()
-        .with_rendering(assets::FontRendering::NativeCoverage);
+    let smooth = (*base).clone().with_linear_sampling();
     let fonts = base
-        .with_named_font("Cinnangles Seven", &seven)
-        .unwrap()
-        .with_named_font("Cinnangles Ten", &ten)
+        .with_named_font(OreUiFont::Smooth.name(), &smooth)
+        .and_then(|fonts| fonts.with_named_font(OreUiFont::SmoothBold.name(), &smooth))
         .unwrap();
-    for role in [theme::BODY, theme::CAPTION, theme::SECONDARY_BUTTON] {
-        assert!(fonts.font_named(role.face.name()).linear_sampling());
-    }
     for role in [
+        theme::BODY,
+        theme::CAPTION,
+        theme::SECONDARY_BUTTON,
         theme::HEADER3,
         theme::HEADER5,
         theme::SECTION_HEADER,
         theme::PRIMARY_BUTTON,
     ] {
-        assert_eq!(
-            fonts.font_named(role.face.name()).rendering(),
-            assets::FontRendering::NativeCoverage
-        );
+        assert!(fonts.font_named(role.face.name()).linear_sampling());
     }
 }
 
@@ -104,8 +97,8 @@ fn compiled_faces_load_without_a_game_bundle_and_preserve_default_glyphs() {
         assert!(usize::from(selected.glyph('/').unwrap().page) >= base.pages().len());
     }
     assert_ne!(
-        fonts.font_named(theme::BODY.face.name()).line_metrics(),
-        fonts.font_named(theme::HEADER3.face.name()).line_metrics()
+        fonts.font_named(OreUiFont::Seven.name()).line_metrics(),
+        fonts.font_named(OreUiFont::Ten.name()).line_metrics()
     );
 }
 

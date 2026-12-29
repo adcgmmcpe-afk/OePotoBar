@@ -52,6 +52,7 @@ fn title_height(nodes: &[UiNode]) -> f32 {
                     .iter()
                     .map(|glyph| glyph.codepoint)
                     .collect::<String>()
+                    .to_uppercase()
                     == "LOADING" =>
             {
                 Some(node.bounds().height())
@@ -62,7 +63,7 @@ fn title_height(nodes: &[UiNode]) -> f32 {
 }
 
 #[test]
-fn hidden_menu_accessibility_changes_loading_text_and_restores_ordinary_scale() {
+fn hidden_menu_accessibility_keeps_the_loading_size_and_scale_preference() {
     for dpi in [1.0, 2.0] {
         let mut presentation = UiPresentationRuntime::new(fixture_font()).unwrap();
         presentation.set_gui_scale_preference(Some(2));
@@ -71,7 +72,8 @@ fn hidden_menu_accessibility_changes_loading_text_and_restores_ordinary_scale() 
         let ordinary = loading_title_height(&mut presentation, &view, dpi);
         assert!(Arc::make_mut(&mut view.settings_options).set(index, 1));
         let large = loading_title_height(&mut presentation, &view, dpi);
-        assert!((large / ordinary - 1.5).abs() < 0.01);
+        // The loading screen follows the window, so its status fits at either setting.
+        assert_eq!(large, ordinary);
         assert_eq!(presentation.gui_scale_preference(), Some(2));
         assert!(Arc::make_mut(&mut view.settings_options).set(index, 0));
         assert_eq!(

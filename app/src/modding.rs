@@ -37,6 +37,7 @@ pub(crate) mod anchors;
 pub(crate) mod bindings;
 pub(crate) mod block_geometry;
 mod block_search;
+mod builtin;
 mod chat_handler;
 pub(crate) mod drawing_policy;
 mod drive;
@@ -195,6 +196,22 @@ impl ModRuntime {
         })
     }
 
+    /// The images each live guest with a HUD surface retains, with its stable UI owner.
+    fn hud_images(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            mod_ui::PanelUiOwner,
+            &std::collections::BTreeMap<String, ui::mod_hud::HudImage>,
+        ),
+    > {
+        (0..self.hosts.host_count()).filter_map(|index| {
+            let host = self.hosts.host(index);
+            host.hud_surface()?;
+            Some((self.panel_ui_owner(index), host.hud_images()))
+        })
+    }
+
     /// Existing mod order chooses one active, explicitly authorized local menu brand.
     fn menu_branding(
         &self,
@@ -270,24 +287,34 @@ pub(crate) fn developer_state(world: &World) -> Option<serde_json::Value> {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct DrawingPublication;
 
-/// Installs the developer extension only when its component path is explicit.
+/// Installs the game's own modules, after the developer extension when its path is explicit.
 pub(crate) fn configure_from_environment(app: &mut App) {
     let package = std::env::var_os(PACKAGE_ENV);
     let path = std::env::var_os(COMPONENT_ENV);
-    if let Some(set) = std::env::var_os(multi::SET_ENV) {
+    let mut hosts = if let Some(set) = std::env::var_os(multi::SET_ENV) {
         match multi::read_set(Path::new(&set)) {
-            Ok(mods) => configure_entries(app, mods),
-            Err(error) => warn!("Local mod set disabled: {error}"),
+            Ok(mods) => load_entries(app, mods),
+            Err(error) => {
+                warn!("Local mod set disabled: {error}");
+                Vec::new()
+            }
         }
     } else if let Some(package) = package.as_deref() {
-        configure_package(app, Path::new(package));
-    } else if let Some(path) = path.as_deref() {
-        configure(app, Some(Path::new(path)));
+        load_package(Path::new(package)).into_iter().collect()
+    } else if let Some(path) = path {
+        let source = multi::ModSource::Component(path.into());
+        load_entries(app, vec![(source, environment_grants())])
+    } else {
+        Vec::new()
+    };
+    let layout =
+        launcher::install_layout::InstallLayout::discover().map_err(|error| error.to_string());
+    if let Ok(layout) = &layout {
+        hosts.extend(builtin::load(&layout.user_data_root));
     }
+    install(app, hosts);
     {
         let configured = app.world().contains_resource::<ModRuntime>();
-        let layout =
-            launcher::install_layout::InstallLayout::discover().map_err(|error| error.to_string());
         match layout.and_then(|layout| {
             registration::Watcher::start(layout.user_config_root.clone())
                 .map(|watcher| (layout, watcher))
@@ -317,24 +344,27 @@ pub(crate) fn configure_from_environment(app: &mut App) {
     }
 }
 
+/// Loads one package with the developer profile: what its manifest asks for, plus the explicit
+/// opt-ins a bare component gets.
+fn load_package(dir: &Path) -> Option<ModHost> {
+    ModHost::load_package(dir, environment_grants())
+        .inspect_err(|error| {
+            warn!(
+                "OePotoBar mod package {} disabled: {error:#}",
+                dir.display()
+            );
+        })
+        .ok()
+}
+
 /// Loads one optional component without changing the vanilla schedule on absence.
+#[cfg(test)]
 fn configure(app: &mut App, path: Option<&Path>) {
     configure_with_grants(app, path, environment_grants());
 }
 
-/// Loads one package with the developer profile: what its manifest asks for, plus the explicit
-/// opt-ins a bare component gets.
-fn configure_package(app: &mut App, dir: &Path) {
-    match ModHost::load_package(dir, environment_grants()) {
-        Ok(host) => install(app, vec![host]),
-        Err(error) => warn!(
-            "OePotoBar mod package {} disabled: {error:#}",
-            dir.display()
-        ),
-    }
-}
-
 /// Grants are explicit and apply only to the selected personal component.
+#[cfg(test)]
 fn configure_with_grants(app: &mut App, path: Option<&Path>, grants: ModGrants) {
     if let Some(path) = path {
         configure_set(app, vec![(path.to_owned(), grants)]);
@@ -342,23 +372,25 @@ fn configure_with_grants(app: &mut App, path: Option<&Path>, grants: ModGrants) 
 }
 
 /// Loads components in order, each with its own grants; one failing to load leaves the rest.
+#[cfg(test)]
 fn configure_set(app: &mut App, mods: Vec<(std::path::PathBuf, ModGrants)>) {
     let entries = mods
         .into_iter()
         .map(|(path, grants)| (multi::ModSource::Component(path), grants));
-    configure_entries(app, entries.collect());
+    let hosts = load_entries(app, entries.collect());
+    install(app, hosts);
 }
 
 /// Loads components and packages in order, each with its own grants; one failing to load
 /// leaves the rest.
-fn configure_entries(app: &mut App, mods: Vec<(multi::ModSource, ModGrants)>) {
+fn load_entries(app: &mut App, mods: Vec<(multi::ModSource, ModGrants)>) -> Vec<ModHost> {
     if let Some(selection) = multi::packet_mod_entry(&mods) {
         app.world_mut().init_resource::<packets::PacketMods>();
         app.world_mut()
             .resource_mut::<packets::PacketMods>()
             .select_environment(selection);
     }
-    install(app, multi::load_entries(mods));
+    multi::load_entries(mods)
 }
 
 /// Installs loaded mods in load order; none installs nothing.

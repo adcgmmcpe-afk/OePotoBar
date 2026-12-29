@@ -1,112 +1,99 @@
-//! Pause keeps full-height actions and a clear character area in short windows.
+//! Pause keeps every action inside the window, clear of the logo and the character.
 
 use super::*;
-use crate::{review_tests::paint, theme::GUI_PIXELS_PER_REM};
-use ui_engine::text_metrics::TextMetrics;
+use crate::review_tests::paint;
 
-#[test]
-fn pause_scales_actions_together_at_the_window_minimum() {
-    for size in [ui::MIN_WINDOW_LOGICAL_SIZE, [480.0, 270.0], [1000.0, 560.0]] {
-        let metrics = TextMetrics::for_viewport(
-            size.map(|value| value as u32),
-            ui::DpiScale::new(1.0).unwrap(),
-            Some(2),
-        );
-        let rem = metrics.scale.get() * ui::FONT_DESIGN_PIXEL_TEXELS as f32 * GUI_PIXELS_PER_REM;
-        let view = MenuView::new(true, "Fixture".into());
-        let mut preview = None;
-        let (_, hits, _) = paint(Default::default(), |c| {
-            c.metrics = metrics;
-            c.rem = rem;
-            c.title_artwork = Some(ui::IconRef {
-                color_mask: None,
-                page: 18,
-                uv: [0, 0, 400, 80],
-                glint: false,
-            });
-            preview = draw(c, &view, size, &|_| None).unwrap();
-            assert_eq!(c.rem, rem);
-            assert_eq!(c.metrics.scale, metrics.scale);
-        });
-        let compact = preview.is_none();
-        let margin = (rem * 2.4).min(size[0] * 0.04).min(size[1] * 0.025);
-        let scale =
-            ((size[1] - margin * 2.0) / (rem * minimum_height(compact, true, false))).min(1.0);
-        for action in [
-            MenuAction::PauseResume,
-            MenuAction::PauseSettings,
-            MenuAction::PauseDisconnect,
-            MenuAction::Navigate(MenuScreen::DressingRoom),
-        ] {
-            let bounds = hits.iter().find(|(found, _)| *found == action).unwrap().1;
-            assert!(
-                (bounds.height() - rem * scale * ACTION_HEIGHT).abs() < 0.001,
-                "{action:?} must share the group scale at {size:?}"
-            );
-            assert!(bounds.min().x() >= 0.0 && bounds.max().x() <= size[0]);
-            assert!(bounds.min().y() >= 0.0 && bounds.max().y() <= size[1]);
-        }
-        if let Some(preview) = preview {
-            assert!(preview.control[3] > preview.control[1]);
-            let wardrobe = hits
-                .iter()
-                .find(|(action, _)| *action == MenuAction::Navigate(MenuScreen::DressingRoom))
-                .unwrap()
-                .1;
-            assert!(preview.control[3] < wardrobe.min().y());
-        }
-    }
+const LOGO: ui::IconRef = ui::IconRef {
+    color_mask: None,
+    page: 18,
+    uv: [0, 0, 400, 80],
+    glint: false,
+};
+
+fn actions() -> [MenuAction; 6] {
+    [
+        MenuAction::PauseResume,
+        MenuAction::PauseModules,
+        MenuAction::PauseSettings,
+        MenuAction::Navigate(MenuScreen::Friends),
+        MenuAction::Navigate(MenuScreen::DressingRoom),
+        MenuAction::PauseDisconnect,
+    ]
 }
 
 #[test]
-fn pause_keeps_existing_geometry_at_short_desktop_and_normal_sizes() {
-    let view = MenuView::new(true, "Fixture".into());
-    for size in [[1000.0, 560.0], [1920.0, 1080.0]] {
-        let (_, hits, _) = paint(Default::default(), |c| {
-            c.title_artwork = Some(ui::IconRef {
-                color_mask: None,
-                page: 18,
-                uv: [0, 0, 400, 80],
-                glint: false,
-            });
-            draw(c, &view, size, &|_| None).unwrap();
-        });
-        let resume = hits
-            .iter()
-            .find(|(action, _)| *action == MenuAction::PauseResume)
-            .unwrap()
-            .1;
-        assert!((resume.min().x() - ((size[0] - 780.0) * 0.5 + 24.0)).abs() < 0.001);
-        assert!((resume.min().y() - ((size[1] - 496.0) * 0.5 + 296.0)).abs() < 0.001);
-        assert!((resume.height() - 48.0).abs() < 0.001);
-    }
-}
-
-#[test]
-fn pause_compact_layout_preserves_actions_without_manual_input_toggle() {
+fn every_action_fits_every_window_beside_the_character() {
     let mut view = MenuView::new(true, "Fixture".into());
     view.touch_available = true;
+    for size in [
+        ui::MIN_WINDOW_LOGICAL_SIZE,
+        [480.0, 270.0],
+        [480.0, 640.0],
+        [1000.0, 560.0],
+        [1280.0, 720.0],
+        [1920.0, 1080.0],
+    ] {
+        let mut preview = None;
+        let (_, hits, nodes) = paint(Default::default(), |c| {
+            c.title_artwork = Some(LOGO);
+            preview = draw(c, &view, size).unwrap();
+        });
+        let logo = nodes
+            .iter()
+            .find(|node| {
+                matches!(
+                    node.visual(),
+                    ui::UiVisual::Sprite {
+                        texture_page: 18,
+                        ..
+                    }
+                )
+            })
+            .unwrap()
+            .bounds();
+        assert!(logo.min().y() >= 0.0);
+        for action in actions() {
+            let bounds = hits.iter().find(|(found, _)| *found == action).unwrap().1;
+            assert!(bounds.min().x() >= 0.0 && bounds.max().x() <= size[0]);
+            assert!(bounds.min().y() > logo.max().y() && bounds.max().y() <= size[1]);
+            if let Some(preview) = &preview {
+                assert!(preview.control[0] >= 0.0 && preview.control[2] < bounds.min().x());
+            }
+        }
+        if size[0] >= 1280.0 {
+            assert!(preview.is_some());
+        }
+    }
+}
+
+#[test]
+fn designed_size_keeps_the_designed_places() {
+    let view = MenuView::new(true, "Fixture".into());
     let (_, hits, _) = paint(Default::default(), |c| {
-        draw(c, &view, [480.0, 320.0], &|_| None).unwrap();
+        c.title_artwork = Some(LOGO);
+        draw(c, &view, [1920.0, 1080.0]).unwrap();
     });
-    assert!(
-        hits.iter()
-            .any(|(action, _)| *action == MenuAction::PauseResume),
-        "Compact pause menu must preserve Resume"
-    );
-    assert!(
-        hits.iter()
-            .any(|(action, _)| *action == MenuAction::PauseSettings),
-        "Compact pause menu must preserve Settings"
-    );
-    assert!(
-        hits.iter()
-            .any(|(action, _)| *action == MenuAction::Navigate(MenuScreen::DressingRoom)),
-        "Compact pause menu must preserve Dressing Room"
-    );
-    assert!(
-        hits.iter()
-            .any(|(action, _)| *action == MenuAction::PauseDisconnect),
-        "Compact pause menu must preserve Save & Quit"
-    );
+    let expected = [
+        [655.0, 310.0, 1265.0, 362.0],
+        [655.0, 372.0, 956.0, 424.0],
+        [964.0, 372.0, 1265.0, 424.0],
+        [655.0, 434.0, 956.0, 486.0],
+        [964.0, 434.0, 1265.0, 486.0],
+        [655.0, 496.0, 1265.0, 548.0],
+    ];
+    for (action, expected) in actions().into_iter().zip(expected) {
+        let found = hits.iter().find(|(found, _)| *found == action).unwrap().1;
+        let found = [
+            found.min().x(),
+            found.min().y(),
+            found.max().x(),
+            found.max().y(),
+        ];
+        for (found, expected) in found.into_iter().zip(expected) {
+            assert!(
+                (found - expected).abs() <= 1.0,
+                "{action:?}: {found} {expected}"
+            );
+        }
+    }
 }

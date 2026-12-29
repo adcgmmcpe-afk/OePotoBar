@@ -115,7 +115,7 @@ fn breadcrumb(
     panel: SettingPanel,
     action: MenuAction,
 ) -> Result<(), PaintError> {
-    use super::{CAPTION, EDGE, TEXT, theme};
+    use super::{CAPTION, TEXT, theme};
     let [left, right] = content.inset();
     let text = format!(
         "{}   >   {}",
@@ -147,15 +147,11 @@ fn breadcrumb(
         [left, content.y + canvas.r(0.8)],
         right - left,
         CAPTION,
-        if state.hovered {
-            TEXT
-        } else {
-            theme::SUCCESS_TINT
-        },
+        if state.hovered { TEXT } else { theme::ACCENT },
         false,
     )?;
     if state.focused {
-        canvas.frame(b, EDGE, theme::OUTLINE)?;
+        canvas.ring(b, theme::OUTLINE)?;
     }
     canvas.hit(action, b)?;
     content.y += height;

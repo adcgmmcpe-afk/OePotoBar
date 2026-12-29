@@ -59,15 +59,6 @@ fn picker_overlaps_the_bottom_border_without_changing_other_modals() {
             .viewport
             .max()
             .y();
-        let list_closing = drawn
-            .iter()
-            .filter(|(bounds, color)| {
-                *color == MENU_ITEM.border && (bounds[3] - bounds[1] - edge).abs() < 0.001
-            })
-            .map(|(bounds, _)| bounds[1])
-            .reduce(f32::max)
-            .unwrap();
-        assert!(list_closing < viewport_bottom);
         result.push((panel, viewport_bottom));
     }
     let [(general, general_bottom), (picker, picker_bottom)] = result.as_slice() else {

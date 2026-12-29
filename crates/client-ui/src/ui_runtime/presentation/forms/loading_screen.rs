@@ -22,9 +22,14 @@ impl UiPresentationRuntime {
         if stage != LoadingStage::ChangingDimension {
             self.screens.hud.loading = Default::default();
             let words = launcher::menu::join_progress::loading_words(stage, &|key, fallback| {
-                runtime
-                    .translation(key)
-                    .map_or_else(|| fallback.to_owned(), |text| text.to_string())
+                launcher::menu::join_progress::french(key).map_or_else(
+                    || {
+                        runtime
+                            .translation(key)
+                            .map_or_else(|| fallback.to_owned(), |text| text.to_string())
+                    },
+                    str::to_owned,
+                )
             });
             self.append_oreui_loading(
                 stage,

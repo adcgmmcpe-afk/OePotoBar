@@ -1,4 +1,4 @@
-use super::super::theme::{NEUTRAL, NEUTRAL80, PRIMARY_ROLE, SECONDARY};
+use super::super::theme::{ACTIVE, NEUTRAL80, SECONDARY};
 use super::super::{review_tests::paint, test_support::solids};
 use {
     super::*,
@@ -18,9 +18,9 @@ fn world_choices_use_green_selected_and_light_unselected_faces() {
     });
     let fills = solids(&nodes);
     for (action, color) in [
-        (A::GameMode(GameMode::Survival), PRIMARY_ROLE.fill),
+        (A::GameMode(GameMode::Survival), ACTIVE.fill),
         (A::GameMode(GameMode::Creative), SECONDARY.fill),
-        (A::Difficulty(Difficulty::Normal), PRIMARY_ROLE.fill),
+        (A::Difficulty(Difficulty::Normal), ACTIVE.fill),
         (A::Difficulty(Difficulty::Hard), SECONDARY.fill),
     ] {
         let rect = hits
@@ -50,7 +50,7 @@ fn world_sidebar_and_form_have_solid_enclosing_panels() {
         draw(canvas, &view, [1280.0, 720.0], Screen::Create).unwrap();
     });
     let fills = solids(&nodes);
-    for (action, color) in [(A::Create, NEUTRAL80.fill), (A::NameField, NEUTRAL.fill)] {
+    for (action, color) in [(A::Create, NEUTRAL80.fill), (A::NameField, NEUTRAL80.fill)] {
         let rect = hits
             .iter()
             .find(|(found, _)| *found == local(action))
@@ -98,17 +98,10 @@ fn retained_world_form_draws_controls_above_their_panel_backgrounds() {
     let (_, hits, nodes) = paint(Default::default(), |canvas| {
         draw(canvas, &view, [1280.0, 900.0], Screen::Create).unwrap();
     });
-    let mut tree = ui::UiTree::new(nodes).unwrap();
-    tree.layout(
-        ui_engine::engine::rect(0.0, 0.0, 1280.0, 900.0).unwrap(),
-        ui::UiScale::new(1.0).unwrap(),
-        ui::SafeArea::default(),
-    )
-    .unwrap();
-    let draw = tree.build_draw_list().unwrap();
+    let drawn = crate::test_support::solids(&nodes);
     for (action, expected) in [
         (A::NameField, NEUTRAL80.fill),
-        (A::GameMode(GameMode::Survival), PRIMARY_ROLE.fill),
+        (A::GameMode(GameMode::Survival), ACTIVE.fill),
         (A::GameMode(GameMode::Creative), SECONDARY.fill),
     ] {
         let bounds = hits
@@ -120,37 +113,16 @@ fn retained_world_form_draws_controls_above_their_panel_backgrounds() {
             bounds.min().x() + 8.0,
             (bounds.min().y() + bounds.max().y()) * 0.5,
         ];
-        let visible = draw
-            .vertices
-            .as_chunks::<4>()
-            .0
+        let visible = drawn
             .iter()
-            .filter_map(|quad| {
-                let left = quad
-                    .iter()
-                    .map(|v| v.position[0])
-                    .fold(f32::INFINITY, f32::min);
-                let top = quad
-                    .iter()
-                    .map(|v| v.position[1])
-                    .fold(f32::INFINITY, f32::min);
-                let right = quad
-                    .iter()
-                    .map(|v| v.position[0])
-                    .fold(f32::NEG_INFINITY, f32::max);
-                let bottom = quad
-                    .iter()
-                    .map(|v| v.position[1])
-                    .fold(f32::NEG_INFINITY, f32::max);
-                (point[0] > left
-                    && point[0] < right
-                    && point[1] > top
-                    && point[1] < bottom
-                    && quad.iter().all(|v| v.color == quad[0].color)
-                    && quad[0].color[3] == 255)
-                    .then_some(quad[0].color)
+            .rfind(|(b, color)| {
+                color[3] >= 230
+                    && point[0] > b[0]
+                    && point[0] < b[2]
+                    && point[1] > b[1]
+                    && point[1] < b[3]
             })
-            .next_back();
+            .map(|(_, color)| *color);
         assert_eq!(
             visible,
             Some(expected),

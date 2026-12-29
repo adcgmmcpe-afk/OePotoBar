@@ -35,7 +35,7 @@ pub mod jobs;
 mod local_sources;
 mod pending_work;
 mod residency;
-pub use client_rasters::LOCAL_PLAYER_HEAD;
+pub use client_rasters::{CLIENT_LOGO, LOCAL_PLAYER_HEAD, client_logo};
 pub mod native_sheets;
 pub mod preread;
 mod source_reads;

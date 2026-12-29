@@ -68,16 +68,14 @@ fn action_rows_keep_the_native_minimum_button_width_and_elevation_height() {
 }
 
 #[test]
-fn compact_binding_reset_uses_role_speculars_and_moves_down_when_pressed() {
+fn compact_binding_reset_recolours_in_place_when_pressed() {
     let action = MenuAction::SettingsResetKey(0);
     let mut extents = Vec::new();
     let mut faces = Vec::new();
-    let mut descent = 0.0;
     for pressed in [false, true] {
         let mut view = MenuView::new(true, "Player".into());
         view.pressed = pressed.then_some(action);
         let (_, hits, nodes) = paint(HashMap::new(), |canvas| {
-            descent = canvas.r(0.4);
             let size = canvas.r(4.4);
             binding_reset(
                 canvas,
@@ -88,16 +86,6 @@ fn compact_binding_reset_uses_role_speculars_and_moves_down_when_pressed() {
             .unwrap();
         });
         let drawn = solids(&nodes);
-        assert!(
-            drawn
-                .iter()
-                .any(|(_, color)| *color == theme::SECONDARY.specular[0])
-        );
-        assert!(
-            drawn
-                .iter()
-                .any(|(_, color)| *color == theme::SECONDARY.specular[1])
-        );
         faces.push(
             drawn
                 .iter()
@@ -118,6 +106,6 @@ fn compact_binding_reset_uses_role_speculars_and_moves_down_when_pressed() {
             .unwrap();
         extents.push(bounds);
     }
-    assert!((faces[1][1] - faces[0][1] - descent).abs() < 0.001);
+    assert_eq!(faces[0], faces[1]);
     assert_eq!(extents[0], extents[1]);
 }

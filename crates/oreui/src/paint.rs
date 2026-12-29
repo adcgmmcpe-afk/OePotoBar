@@ -1,4 +1,4 @@
-//! The OreUI canvas: fills, one-texel edges, speculars and bevels, scaled text,
+//! The OreUI canvas: fills, rounded shapes, one-texel edges, scaled text,
 //! and shipped original sprites.
 
 use std::collections::HashMap;
@@ -23,9 +23,7 @@ use ui::{
     TextLayoutCache, TextLayoutRequest, TextShadow, UiNode, UiNodeId, UiRect, UiScale, UiVisual,
 };
 
-use super::theme::{
-    Appearance, BODY, Bundle, EDGE, LETTER_SPACING, Rgba, Role, TEXT_DIMMEST, TEXT_SHADOW, Type,
-};
+use super::theme::{Appearance, BODY, Bundle, EDGE, LETTER_SPACING, Rgba, Role, TEXT_SHADOW, Type};
 use launcher::menu::{MenuAction, MenuField, view::SettingsFocusTarget};
 use ui::{FONT_DESIGN_PIXEL_TEXELS, IconRef};
 use ui_engine::caret::TextSpot;
@@ -38,13 +36,7 @@ use ui_engine::{
     text_metrics::TextMetrics,
 };
 
-/// `style`'s text scale over the frame metrics: the open font's default line is the
-/// 1.6rem body size.
-pub(super) fn text_factor(style: Type) -> f32 {
-    style.size / BODY.size
-}
-
-const MEASUREMENT_WIDTH_64: u32 = 65_536 * 64;
+pub(super) const MEASUREMENT_WIDTH_64: u32 = 65_536 * 64;
 
 /// A logical-pixel rect `[left, top, right, bottom]`.
 pub(super) type Bounds = [f32; 4];
@@ -55,7 +47,6 @@ pub struct Originals {
     pub(super) images: crate::images::OreUiImages,
     pub(super) sprites: Arc<HashMap<String, crate::images::OreUiSprite>>,
     pub(super) masks: HashMap<String, crate::images::OreUiSprite>,
-    pub(super) loading_frames: Arc<Vec<(String, u32)>>,
     pub(super) animations: Arc<HashMap<String, Vec<(String, u32)>>>,
 }
 
@@ -72,6 +63,9 @@ pub(super) struct Canvas<'a> {
     pub(super) destination_icon: Option<IconRef>,
     /// Logical pixels per rem (five GUI pixels).
     pub(super) rem: f32,
+    /// Whether interface text is drawn in French, except while `verbatim` keeps the player's own.
+    pub(super) french: bool,
+    pub(super) verbatim: bool,
     pub(super) hits: Vec<(MenuAction, UiRect)>,
     pub(super) focus_hits: Vec<(MenuAction, UiRect)>,
     pub(super) focus_targets: Vec<SettingsFocusTarget>,
@@ -114,7 +108,9 @@ impl<'a> Canvas<'a> {
         originals: Option<&'a Originals>,
     ) -> Self {
         let metrics = screen.accessibility_metrics(frame.metrics);
-        Self::with_metrics(frame, metrics, originals)
+        let mut canvas = Self::with_metrics(frame, metrics, originals);
+        canvas.french = screen.french;
+        canvas
     }
 
     /// As [`Self::for_frame`], at `metrics` the caller has already scaled.
@@ -159,6 +155,8 @@ impl<'a> Canvas<'a> {
             title_artwork: None,
             destination_icon: None,
             rem: gui_pixel * super::theme::GUI_PIXELS_PER_REM,
+            french: false,
+            verbatim: false,
             hits: Vec::new(),
             focus_hits: Vec::new(),
             focus_targets: Vec::new(),
@@ -346,8 +344,13 @@ impl<'a> Canvas<'a> {
         Ok(())
     }
 
-    /// Places caller-owned geometry in the canvas's current clipping scope.
+    /// Places caller-owned geometry in the canvas's current clipping scope. Long lists would run
+    /// out of vertices on rows scrolled out of view, so those place nothing.
     pub(super) fn mesh(&mut self, bounds: Bounds, mesh: Arc<ui::UiMesh>) -> Result<(), PaintError> {
+        let seen = self.clipped(bounds);
+        if seen[2] <= seen[0] || seen[3] <= seen[1] {
+            return Ok(());
+        }
         self.push(bounds, UiVisual::Mesh(mesh))?;
         Ok(())
     }
@@ -394,6 +397,48 @@ impl<'a> Canvas<'a> {
         Ok(())
     }
 
+    /// A filled shape with antialiased corners of `radius` rem and a one-texel inside border.
+    pub(super) fn shape(
+        &mut self,
+        b: Bounds,
+        radius: f32,
+        fill: Rgba,
+        border: Rgba,
+    ) -> Result<(), PaintError> {
+        if fill[3] == 0 && border[3] == 0 {
+            return Ok(());
+        }
+        let color = |color: Rgba| {
+            let mut color = self.appearance.surface(color);
+            color[3] = (f32::from(color[3]) * self.alpha.clamp(0.0, 1.0)).round() as u8;
+            color
+        };
+        let mesh = ui_engine::engine::rounded_mesh(
+            ui_engine::engine::RoundedPaint {
+                size: [b[2] - b[0], b[3] - b[1]],
+                radius: self.r(radius),
+                fill: color(fill),
+                border: if border[3] == 0 {
+                    0.0
+                } else {
+                    self.r(EDGE) * 0.5
+                },
+                border_color: color(border),
+            },
+            self.metrics.dpi_scale.get(),
+            self.solid_page,
+        );
+        match mesh {
+            Some(mesh) => self.mesh(b, mesh),
+            None => Ok(()),
+        }
+    }
+
+    /// The rounded outline marking keyboard and controller focus.
+    pub(super) fn ring(&mut self, b: Bounds, color: Rgba) -> Result<(), PaintError> {
+        self.shape(b, super::theme::CONTROL_RADIUS, [0; 4], color)
+    }
+
     /// A `width`-rem border drawn inside `bounds`.
     pub(super) fn frame(&mut self, b: Bounds, width: f32, color: Rgba) -> Result<(), PaintError> {
         let w = self.r(width);
@@ -403,26 +448,13 @@ impl<'a> Canvas<'a> {
         self.fill([b[2] - w, b[1] + w, b[2], b[3] - w], color)
     }
 
-    /// One-texel inner edges: top and left in `top`, bottom and right in `bottom`. The
-    /// top-right and bottom-left texels blend `top` over `bottom`, as vanilla's art does.
-    pub(super) fn specular(
-        &mut self,
-        b: Bounds,
-        top: Rgba,
-        bottom: Rgba,
-    ) -> Result<(), PaintError> {
-        let w = self.r(EDGE);
-        self.fill([b[0], b[3] - w, b[2], b[3]], bottom)?;
-        self.fill([b[2] - w, b[1], b[2], b[3] - w], bottom)?;
-        self.fill([b[0], b[1], b[2], b[1] + w], top)?;
-        self.fill([b[0], b[1] + w, b[0] + w, b[3]], top)
-    }
-
-    /// One-texel top and bottom edges only.
-    pub(super) fn bevel(&mut self, b: Bounds, top: Rgba, bottom: Rgba) -> Result<(), PaintError> {
-        let w = self.r(EDGE);
-        self.fill([b[0], b[1], b[2], b[1] + w], top)?;
-        self.fill([b[0], b[3] - w, b[2], b[3]], bottom)
+    /// Interface text as the player's language draws it.
+    pub(super) fn worded<'t>(&self, value: &'t str) -> std::borrow::Cow<'t, str> {
+        if self.french && !self.verbatim {
+            super::french::french(value)
+        } else {
+            value.into()
+        }
     }
 
     /// Draws `value` from `at` within `width`; returns the laid-out height.
@@ -467,6 +499,7 @@ impl<'a> Canvas<'a> {
         if value.is_empty() {
             return Ok(0.0);
         }
+        let value = &*self.worded(value);
         let mut request = self.text_request(value, layout_width(width, 1.0), style)?;
         request.wrap.align = ui::TextLineAlign::Center;
         let layout = self.layouts.layout(request).map_err(PaintError::Text)?;
@@ -481,6 +514,7 @@ impl<'a> Canvas<'a> {
         height: f32,
         style: Type,
     ) -> Result<Arc<ui::TextLayout>, PaintError> {
+        let value = &*self.worded(value);
         let mut request = self.text_request(value, layout_width(width, 1.0), style)?;
         let pitch = (request.line_height_64 as f32 * request.scale.get()
             + request.wrap.line_padding_65536 as f32 / 1_024.0)
@@ -503,6 +537,7 @@ impl<'a> Canvas<'a> {
     ) -> Result<std::sync::Arc<ui::TextLayout>, PaintError> {
         #[cfg(feature = "tracy")]
         let _text_span = tracing::info_span!("ui.text").entered();
+        let value = &*self.worded(value);
         let request = self.text_request(value, width_64, style)?;
         self.layouts.layout(request).map_err(PaintError::Text)
     }
@@ -516,25 +551,49 @@ impl<'a> Canvas<'a> {
     where
         'a: 't,
     {
-        let font = self.font.font_named_at_size(
+        let mut request = self.font_request(
+            value,
+            width_64,
             style.face.name(),
-            self.r(style.size) * self.metrics.dpi_scale.get(),
-        );
+            self.r(style.size),
+            self.r(style.line),
+        )?;
+        if request.font.line_metrics().is_some() {
+            request.wrap.letter_spacing_64 = (self.r(LETTER_SPACING) * 64.0).round() as i32;
+        }
+        Ok(request)
+    }
+
+    /// Lays text out in the face `name` at an em and line height in logical pixels.
+    pub(super) fn font_request<'t>(
+        &self,
+        value: &'t str,
+        width_64: u32,
+        name: &str,
+        size: f32,
+        line: f32,
+    ) -> Result<TextLayoutRequest<'t>, PaintError>
+    where
+        'a: 't,
+    {
+        let font = self
+            .font
+            .font_named_at_size(name, size * self.metrics.dpi_scale.get());
         let mut request = self.metrics.request(value, width_64, font);
         if let Some(source) = font.line_metrics() {
             request.wrap.snap_glyphs_to_device_pixels =
                 font.rendering() == assets::FontRendering::Coverage && !font.linear_sampling();
-            request.scale = UiScale::new_display(self.r(style.size) * 64.0 / source.em_64 as f32)
+            request.scale = UiScale::new_display(size * 64.0 / source.em_64 as f32)
                 .map_err(PaintError::Geometry)?;
-            let line = source.em_64 as f32 * style.line / style.size;
+            let line = source.em_64 as f32 * line / size;
             let leading = (line - source.ascent_64 as f32 - source.descent_64 as f32) * 0.5;
             request.line_height_64 = line.round() as u32;
             request.baseline_64 =
                 (source.ascent_64 as f32 + leading).clamp(0.0, line).round() as u32;
-            request.wrap.letter_spacing_64 = (self.r(LETTER_SPACING) * 64.0).round() as i32;
         } else {
-            request.scale = UiScale::new_display(self.metrics.scale.get() * text_factor(style))
-                .map_err(PaintError::Geometry)?;
+            request.scale =
+                UiScale::new_display(self.metrics.scale.get() * (size / self.r(BODY.size)))
+                    .map_err(PaintError::Geometry)?;
         }
         Ok(request)
     }
@@ -615,6 +674,7 @@ impl<'a> Canvas<'a> {
     ) -> Result<Option<Arc<ui::TextLayout>>, PaintError> {
         #[cfg(feature = "tracy")]
         let _text_span = tracing::info_span!("ui.label").entered();
+        let value = &*self.worded(value);
         let request = self.text_request(value, MEASUREMENT_WIDTH_64, style)?;
         let layout = self
             .layouts
@@ -647,6 +707,7 @@ impl<'a> Canvas<'a> {
     ) -> Result<f32, PaintError> {
         #[cfg(feature = "tracy")]
         let _text_span = tracing::info_span!("ui.text").entered();
+        let value = &*self.worded(value);
         let request = self.text_request(value, layout_width(width, 1.0), style)?;
         let layout = self.layouts.layout(request).map_err(PaintError::Text)?;
         Ok(layout.size_64()[1] as f32 / 64.0)
@@ -676,7 +737,7 @@ impl<'a> Canvas<'a> {
         Ok(())
     }
 
-    /// Centres the visible glyphs of a short label rather than its line box.
+    /// Centres a short label on its capitals rather than its line box.
     pub(super) fn text_centred_visible(
         &mut self,
         value: &str,
@@ -688,28 +749,15 @@ impl<'a> Canvas<'a> {
         if width > b[2] - b[0] {
             return self.text_centred(value, b, style, color, false);
         }
-        let mut ink = [
-            f32::INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::NEG_INFINITY,
-        ];
-        for glyph in layout
+        // Labels side by side share one height, whatever their letters.
+        let (_, capital) = self.measured("H", style)?;
+        let ink = capital
             .glyphs()
-            .iter()
-            .filter(|glyph| !glyph.codepoint.is_whitespace())
-        {
-            for axis in 0..2 {
-                ink[axis] = ink[axis].min(glyph.bounds_64[axis] as f32 / 64.0);
-                ink[axis + 2] = ink[axis + 2].max(glyph.bounds_64[axis + 2] as f32 / 64.0);
-            }
-        }
-        if !ink[0].is_finite() {
-            return Ok(());
-        }
+            .first()
+            .map_or([0; 2], |glyph| [glyph.bounds_64[1], glyph.bounds_64[3]]);
         let at = [
-            (b[0] + b[2] - ink[0] - ink[2]) * 0.5,
-            (b[1] + b[3] - ink[1] - ink[3]) * 0.5,
+            (b[0] + b[2] - width) * 0.5,
+            (b[1] + b[3]) * 0.5 - (ink[0] + ink[1]) as f32 / 128.0,
         ];
         self.place_text(layout, at, width + 1.0, color, false)?;
         Ok(())
@@ -824,33 +872,14 @@ impl<'a> Canvas<'a> {
             let side = (height * height / content).max(self.r(2.0)).min(height);
             let top = v[1] + offset / max * (height - side);
             let bar = [v[2] - width, top, v[2], top + side];
-            if self.settings_scrollbars {
-                let x = v[2] - width * 0.5;
-                self.fill(
-                    [x - self.r(EDGE), v[1], x + self.r(EDGE), v[3]],
-                    [88, 88, 90, 255],
-                )?;
-                self.fill(bar, super::theme::BORDER)?;
-                let e = self.r(EDGE);
-                self.fill(
-                    [bar[0] + e, bar[1] + e, bar[2] - e, bar[3] - e],
-                    super::theme::NEUTRAL20.fill,
-                )?;
-                self.fill(
-                    [
-                        bar[0] + e,
-                        (bar[3] - self.r(0.4) - e).max(bar[1] + e),
-                        bar[2] - e,
-                        bar[3] - e,
-                    ],
-                    [88, 88, 90, 255],
-                )?;
-            } else {
-                self.fill(
-                    bar,
-                    [TEXT_DIMMEST[0], TEXT_DIMMEST[1], TEXT_DIMMEST[2], 160],
-                )?;
-            }
+            let slim = self.r(0.6);
+            let x = (bar[0] + bar[2]) * 0.5;
+            self.shape(
+                [x - slim * 0.5, bar[1], x + slim * 0.5, bar[3]],
+                0.3,
+                super::theme::SCROLL_THUMB,
+                [0; 4],
+            )?;
             track = Some(rect(v[2] - width, v[1], v[2], v[3])?);
             thumb = Some(rect(bar[0], bar[1], bar[2], bar[3])?);
         }
@@ -893,7 +922,7 @@ fn cover(mut icon: IconRef, bounds: Bounds) -> IconRef {
 
 /// `width` in layout units, rounded up: a width derived from a measurement must not lose its last
 /// unit to float error, or a word that exactly fits wraps mid-word.
-fn layout_width(width: f32, min: f32) -> u32 {
+pub(super) fn layout_width(width: f32, min: f32) -> u32 {
     (width.max(min) * 64.0).ceil() as u32
 }
 

@@ -38,7 +38,6 @@ pub mod menu_latency;
 mod menu_sounds;
 #[cfg(any(test, feature = "test-support"))]
 pub use menu_sounds::CapturedMenuSounds;
-mod menu_title;
 pub mod menus;
 pub mod mob_effect_screen;
 mod mod_surfaces;
@@ -125,8 +124,6 @@ pub(super) struct ScreenStates {
     /// Receives this presentation's press sounds in place of the process-wide queue.
     #[cfg(any(test, feature = "test-support"))]
     menu_sound_capture: Option<menu_sounds::CapturedMenuSounds>,
-    /// Where the installed catalog's title image draws from.
-    menu_title: Option<menu_title::TitleSource>,
     /// The form whose render path was last logged, so each form logs once.
     logged: Option<ServerFormIdentity>,
     /// Menu screens and dialogs that failed to paint under the installed pack.
@@ -316,7 +313,6 @@ impl UiPresentationRuntime {
         self.engine_pack = None;
         // A new carrier reads its own credits files.
         self.screens.credits.forget_content();
-        self.refresh_menu_title();
         self.refresh_screen_settings();
         self.sync_hotbar_texture_setting();
         Ok(())
@@ -376,7 +372,6 @@ impl UiPresentationRuntime {
         } else {
             self.refresh_screen_settings();
         }
-        self.refresh_menu_title();
         self.sync_server_ui_pages();
     }
 

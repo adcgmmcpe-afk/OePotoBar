@@ -202,8 +202,12 @@ pub(super) fn preview(
         let top = button_top - text_height - 2.0 * pad;
         let panel = [left, top, right, bottom];
         let region = canvas.begin_focus_region(crate::focus::SCREEN, panel, None, false)?;
-        canvas.fill(panel, theme::NEUTRAL.fill)?;
-        canvas.frame(panel, theme::EDGE, theme::BORDER)?;
+        canvas.shape(
+            panel,
+            crate::theme::CONTROL_RADIUS,
+            theme::NEUTRAL.fill,
+            theme::BORDER,
+        )?;
         canvas.text(
             &text,
             [left + pad, top + pad],

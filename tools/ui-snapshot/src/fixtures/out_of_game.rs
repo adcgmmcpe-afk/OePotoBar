@@ -41,6 +41,13 @@ pub(super) fn sign_in_recovery(recovered: bool) -> Fixture {
     Fixture::Menu(Box::new(view))
 }
 
+/// Shows a menu screen in its first state, before any data arrives.
+pub(super) fn blank_screen(screen: MenuScreen) -> Fixture {
+    let mut view = menu();
+    view.screen = screen;
+    Fixture::Menu(Box::new(view))
+}
+
 /// Wraps a launcher dialog over settings.
 fn dialog(value: MenuDialog) -> Fixture {
     let mut view = menu();

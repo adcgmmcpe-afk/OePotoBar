@@ -27,6 +27,13 @@ pub const MAX_CARD_BACKGROUND_RADIUS: f32 = 16.;
 pub const DEFAULT_CARD_BACKGROUND_RADIUS: f32 = 3.;
 pub const DEFAULT_CARD_WIDTH: f32 = 148.;
 
+/// Straight-alpha sRGB pixels a mod draws through an image binding, row by row from the top left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HudImage {
+    pub size: [u32; 2],
+    pub rgba: std::sync::Arc<[u8]>,
+}
+
 /// Accepts a local card name; qualified and foreign-owner names cannot be selected.
 pub fn valid_card_id(id: &str) -> bool {
     !id.is_empty()

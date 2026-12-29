@@ -1,7 +1,7 @@
 //! Shared geometry in rem for loading panels and raised menu controls.
 
 /// GUI pixels in one OreUI rem.
-pub const GUI_PIXELS_PER_REM: f32 = 5.0;
+pub const GUI_PIXELS_PER_REM: f32 = 4.0;
 /// Maximum loading panel width.
 pub const LOADING_WIDTH: f32 = 48.0;
 /// Loading panel inset.

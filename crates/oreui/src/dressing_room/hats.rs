@@ -5,7 +5,7 @@ use crate::{
     icons::{self, Icon},
     motion::{Kind, mix, opacity},
     paint::{Bounds, Canvas},
-    theme::{self, CAPTION, EDGE, TEXT, TEXT_DIMMER},
+    theme::{self, CAPTION, TEXT, TEXT_DIMMER},
     widgets::{self, Variant},
 };
 use launcher::{dressing_room::Action, menu::MenuView};
@@ -110,20 +110,16 @@ fn tile(
     let state = canvas.interaction(view, interactive.then_some(action));
     let motion = canvas.feedback(state, interactive, selected, Kind::Surface);
     let role = canvas.role(theme::NEUTRAL);
-    canvas.fill(
+    canvas.shape(
         b,
+        crate::theme::CONTROL_RADIUS,
         motion.color(role.fill, role.hovered, canvas.role(theme::NEUTRAL80).fill),
-    )?;
-    canvas.frame(
-        b,
-        EDGE,
         mix(
             canvas.appearance.surface(theme::BORDER),
             theme::PRIMARY_ROLE.fill,
             motion.selected,
         ),
     )?;
-    canvas.specular(b, theme::BEVEL_LIGHT, theme::BEVEL_DARK)?;
     let pad = canvas.r(1.2);
     if let Some(icon) = canvas
         .artwork
@@ -158,7 +154,7 @@ fn tile(
         )?;
     }
     if motion.focus > 0.0 {
-        canvas.frame(b, EDGE, opacity(theme::OUTLINE, motion.focus))?;
+        canvas.ring(b, opacity(theme::OUTLINE, motion.focus))?;
     }
     if interactive {
         canvas.hit(action, b)?;

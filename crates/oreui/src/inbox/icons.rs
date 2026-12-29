@@ -62,9 +62,14 @@ pub(super) fn filter_button(
     let state = canvas.interaction(view, Some(action));
     let motion = canvas.feedback(state, true, false, Kind::Surface);
     let role = canvas.role(NEUTRAL20);
-    canvas.fill(bounds, motion.color(role.fill, role.hovered, role.pressed))?;
+    canvas.shape(
+        bounds,
+        crate::theme::CONTROL_RADIUS,
+        motion.color(role.fill, role.hovered, role.pressed),
+        [0; 4],
+    )?;
     if motion.focus > 0.0 {
-        canvas.frame(bounds, EDGE, opacity(role.text, motion.focus))?;
+        canvas.ring(bounds, opacity(crate::theme::OUTLINE, motion.focus))?;
     }
     filter_icon(
         canvas,

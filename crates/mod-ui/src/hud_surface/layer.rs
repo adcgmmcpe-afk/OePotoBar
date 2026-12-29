@@ -12,6 +12,7 @@ use ui::mod_panel::{
 };
 
 use super::document::{Document, PartSpec};
+use super::images;
 use super::part::Part;
 use super::values::{self, ActorAuthority, ProjectedActor, RootPlacement};
 use crate::{PanelUiOwner, mod_panel::transitions::SurfaceTransitions};
@@ -71,7 +72,7 @@ impl Layer {
         authority: ActorAuthority,
         root: [f64; 2],
     ) -> Self {
-        let parts = parts(&surface, root);
+        let parts = parts(owner, &surface, root);
         let moves = vec![None; parts.len()];
         let replays = parts.iter().map(|_| Default::default()).collect();
         Self {
@@ -240,7 +241,7 @@ impl Layer {
             RootChange::All => false,
         };
         if !rebuilt {
-            self.parts = parts(&self.surface, self.root);
+            self.parts = parts(self.owner, &self.surface, self.root);
             self.moves = vec![None; self.parts.len()];
             self.replays = self.parts.iter().map(|_| Default::default()).collect();
             self.projected.clear();
@@ -273,7 +274,7 @@ impl Layer {
         }
         let displayed: Vec<(String, Scalar)> = self.transitions.displayed().collect();
         for (index, catalog, spec) in built {
-            let mut part = part(&catalog, spec, &self.surface, self.root);
+            let mut part = part(self.owner, &catalog, spec, &self.surface, self.root);
             let floating = part
                 .spec
                 .floating
@@ -359,8 +360,8 @@ impl Layer {
             match &value {
                 Some(SurfaceValue::Item(item)) => part.set_item(name, Some(item.item.clone())),
                 Some(SurfaceValue::Project(_)) => {}
-                Some(value) => part.set_global(name, values::scalar(value)),
-                None => match initial(&part.spec, surface, root, name) {
+                Some(value) => part.set_global(name, images::scalar(self.owner, value)),
+                None => match initial(self.owner, &part.spec, surface, root, name) {
                     Some(value) => part.set_global(name, value),
                     None => part.unset_global(name),
                 },
@@ -478,7 +479,7 @@ impl Layer {
             let built = match Document::embedded(&self.surface, self.definitions.as_ref(), control)
             {
                 Ok((catalog, spec)) => {
-                    let mut part = part(&catalog, spec, &self.surface, self.root);
+                    let mut part = part(self.owner, &catalog, spec, &self.surface, self.root);
                     for (name, offset) in &self.projected {
                         write_projection(&mut part, name, &projected_visible_name(name), *offset);
                     }
@@ -523,12 +524,12 @@ impl Layer {
 
 /// Every part of `surface`'s root with its initial data; none when the document cannot be
 /// drawn.
-fn parts(surface: &Surface, root: [f64; 2]) -> Vec<Part> {
+fn parts(owner: PanelUiOwner, surface: &Surface, root: [f64; 2]) -> Vec<Part> {
     match Document::build(surface) {
         Ok(document) => document
             .parts
             .into_iter()
-            .map(|spec| part(&document.catalog, spec, surface, root))
+            .map(|spec| part(owner, &document.catalog, spec, surface, root))
             .collect(),
         Err(error) => {
             tracing::warn!(%error, "HUD surface cannot be drawn");
@@ -637,6 +638,7 @@ fn write_projection(part: &mut Part, name: &str, visible: &str, offset: Option<[
 /// A part with its initial data: plain values, unresolved items, hidden projections, the
 /// root size and its collections.
 fn part(
+    owner: PanelUiOwner,
     catalog: &Arc<json_ui::Catalog>,
     spec: PartSpec,
     surface: &Surface,
@@ -645,7 +647,7 @@ fn part(
     let mut data = DataSource::new();
     let mut items = Vec::new();
     for name in &spec.bindings {
-        if let Some(value) = initial(&spec, surface, root, name) {
+        if let Some(value) = initial(owner, &spec, surface, root, name) {
             data.set_global(name, value);
         }
         if let Some(SurfaceValue::Item(item)) = surface.bindings.get(name) {
@@ -666,14 +668,20 @@ fn part(
 /// The value a part `spec` built for `surface` starts binding `name` at: a floating part's
 /// own offset and companion, a bound value, with items unresolved, the root size, or a
 /// projection's hidden companion. None leaves `name` unbound.
-fn initial(spec: &PartSpec, surface: &Surface, root: [f64; 2], name: &str) -> Option<Scalar> {
+fn initial(
+    owner: PanelUiOwner,
+    spec: &PartSpec,
+    surface: &Surface,
+    root: [f64; 2],
+    name: &str,
+) -> Option<Scalar> {
     let floating = spec.floating.as_ref();
     if floating.is_some_and(|floating| floating.offset == name) {
         Some(Scalar::Json(json!([root[0] * 0.5, root[1] * 0.5])))
     } else if floating.is_some_and(|floating| floating.visible.as_deref() == Some(name)) {
         Some(Scalar::Bool(true))
     } else if let Some(value) = surface.bindings.get(name) {
-        Some(values::scalar(value))
+        Some(images::scalar(owner, value))
     } else if name == WIDTH {
         Some(Scalar::Num(root[0]))
     } else if name == HEIGHT {

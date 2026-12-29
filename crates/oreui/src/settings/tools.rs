@@ -1,4 +1,4 @@
-use super::{Bounds, Content, EDGE, MenuAction, PaintError, SettingId, TEXT, TEXT_DIMMER, theme};
+use super::{Bounds, Content, MenuAction, PaintError, SettingId, TEXT, TEXT_DIMMER, theme};
 use crate::icons::{self, Icon};
 
 impl Content<'_, '_> {
@@ -90,7 +90,7 @@ impl Content<'_, '_> {
         };
         icons::draw_centred(self.canvas, icon, b, color)?;
         if state.focused {
-            self.canvas.frame(b, EDGE, theme::OUTLINE)?;
+            self.canvas.ring(b, theme::OUTLINE)?;
         }
         if state.hovered || (state.focused && self.view.hovered.is_none()) {
             let text = self.word(match icon {

@@ -1,240 +1,95 @@
+//! The pause screen: the game's actions under the logo, beside the player's character.
+
 use super::{
-    CharacterPreview,
+    CharacterPreview, focus,
     paint::Canvas,
-    theme::{CAPTION, HEADER5, TEXT, TEXT_DIMMER},
-    widgets::{self, Variant},
+    plate::{self, BLUE, Button, CAPTION, RED},
+    vector_icons::Symbol,
 };
 use launcher::menu::{MenuAction, MenuScreen, MenuView, settings_options::SettingId};
 use ui_engine::engine::screen::PaintError;
-use ui_engine::engine::screen::Translate;
 
 #[cfg(test)]
 mod tests;
 
-const ACTION_HEIGHT: f32 = 4.8;
-const ACTION_GAP: f32 = 1.2;
-const COMPACT_PADDING: f32 = 1.6;
-const VERTICAL_PADDING: f32 = 3.2;
-const LOGO_TOP_GAP: f32 = 0.8;
-const LOGO_HEIGHT: f32 = 8.8;
-const LOGO_BOTTOM_GAP: f32 = 2.0;
-const HEADING_HEIGHT: f32 = HEADER5.line + 0.8;
-const CAPTION_HEIGHT: f32 = CAPTION.line + 1.6;
-
-/// The compact card includes the wardrobe, and recording adds its save button.
-fn action_count(compact: bool, recording: bool) -> f32 {
-    3.0 + f32::from(u8::from(compact)) + f32::from(u8::from(recording))
-}
+const ROW: f32 = 52.0;
+const STEP: f32 = 62.0;
+/// Design pixels from the logo's top to the first row, and around the group.
+const HEAD: f32 = 126.0;
+const MARGINS: f32 = 64.0;
+/// Design width at which the character fits beside the actions.
+const CHARACTER_WIDTH: f32 = 1540.0;
 
 fn recording(view: &MenuView) -> bool {
     view.settings_options.value(SettingId::RecordReplays) != 0
 }
 
-/// The space needed for the heading, full-height actions and optional title art, in rem.
-fn minimum_height(compact: bool, title: bool, recording: bool) -> f32 {
-    let count = action_count(compact, recording);
-    let padding = if compact {
-        COMPACT_PADDING
-    } else {
-        VERTICAL_PADDING
-    };
-    let logo = if !compact && title {
-        LOGO_TOP_GAP + LOGO_HEIGHT + LOGO_BOTTOM_GAP
-    } else {
-        0.0
-    };
-    padding * 2.0
-        + logo
-        + HEADING_HEIGHT
-        + CAPTION_HEIGHT
-        + ACTION_HEIGHT * count
-        + ACTION_GAP * (count - 1.0)
-}
-
-/// A uniform world overlay frames the actions and the interactive character together.
 pub(super) fn draw(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
     size: [f32; 2],
-    translate: Translate<'_>,
 ) -> Result<Option<CharacterPreview>, PaintError> {
-    let margin = canvas.r(2.4).min(size[0] * 0.04).min(size[1] * 0.025);
-    let width = canvas.r(78.0).min(size[0] - margin * 2.0);
-    let compact = width < canvas.r(58.0) || size[1] < canvas.r(44.0);
-    let minimum = minimum_height(compact, canvas.title_artwork.is_some(), recording(view));
-    let scale = ((size[1] - margin * 2.0) / canvas.r(minimum)).min(1.0);
-    canvas.with_scale(scale, |canvas| {
-        draw_layout(canvas, view, size, translate, margin, compact, minimum)
-    })
-}
-
-/// Draws the pause group with its original layout and a shared geometry and text scale.
-fn draw_layout(
-    canvas: &mut Canvas<'_>,
-    view: &MenuView,
-    size: [f32; 2],
-    translate: Translate<'_>,
-    margin: f32,
-    compact: bool,
-    minimum: f32,
-) -> Result<Option<CharacterPreview>, PaintError> {
-    widgets::screen_overlay(canvas, size)?;
-    let width = canvas.r(78.0).min(size[0] - margin * 2.0);
-    let pad = canvas.r(if compact { COMPACT_PADDING } else { 2.4 });
-    let vertical_pad = if compact {
-        pad
-    } else {
-        canvas.r(VERTICAL_PADDING)
-    };
-    let gap = canvas.r(ACTION_GAP);
-    let action_height = canvas.r(ACTION_HEIGHT);
-    let height = canvas
-        .r(if compact { 32.0 } else { 49.6 })
-        .min(size[1] - margin * 2.0)
-        .max(canvas.r(minimum));
-    let left = (size[0] - width) * 0.5;
-    let top = (size[1] - height) * 0.5;
-    let bottom = top + height;
-    let action_right = if compact {
-        left + width
-    } else {
-        left + width * 0.54
-    };
-    widgets::panel(canvas, [left, top, action_right, bottom])?;
-    let x = left + pad;
-    let right = action_right - pad;
-    let mut y = top + vertical_pad;
-    if !compact && let Some(icon) = canvas.title_artwork {
-        y += canvas.r(LOGO_TOP_GAP);
-        let box_height = canvas.r(LOGO_HEIGHT);
-        let ratio =
-            f32::from(icon.uv[2] - icon.uv[0]) / f32::from((icon.uv[3] - icon.uv[1]).max(1));
-        let art_width = (box_height * ratio).min(right - x);
-        let art_height = art_width / ratio;
-        let art_left = (x + right - art_width) * 0.5;
-        canvas.icon_ref(
-            icon,
-            [
-                art_left,
-                y + (box_height - art_height) * 0.5,
-                art_left + art_width,
-                y + (box_height + art_height) * 0.5,
-            ],
-        )?;
-        y += box_height + canvas.r(LOGO_BOTTOM_GAP);
-    }
-    let count = action_count(compact, recording(view));
-    let heading_height = canvas.r(HEADING_HEIGHT);
-    let caption_height = canvas.r(CAPTION_HEIGHT);
-    if !compact {
-        let group_height =
-            heading_height + caption_height + action_height * count + gap * (count - 1.0);
-        y = y.max(bottom - vertical_pad - group_height);
-    }
-    canvas.text_line("GAME MENU", [x, y], right - x, HEADER5, TEXT)?;
-    y += heading_height;
-    canvas.text_line(
-        if view.updates.ready.is_some() {
-            "Update ready"
-        } else {
-            "Pick up where you left off."
-        },
-        [x, y],
-        right - x,
-        CAPTION,
-        TEXT_DIMMER,
-    )?;
-    let button_height = action_height
-        .min((bottom - vertical_pad - y - caption_height - gap * (count - 1.0)) / count);
-    y += caption_height;
-    for (label, variant, action) in [
-        ("Resume game", Variant::Hero, MenuAction::PauseResume),
-        ("Settings", Variant::Secondary, MenuAction::PauseSettings),
+    canvas.blurred_scene(size, 16.0, 0.5)?;
+    let rows = if recording(view) { 5.0 } else { 4.0 };
+    let group = HEAD + STEP * rows - (STEP - ROW);
+    let u = plate::unit(size, [650.0, group + MARGINS]);
+    let middle = size[0] * 0.5;
+    let y = (size[1] * 0.5 - 356.0 * u)
+        .max(16.0 * u)
+        .max((size[1] * 0.5 - group * u).min(120.0 * u))
+        .min(size[1] - (group + 48.0) * u);
+    canvas.plate_logo([middle, y + 31.0 * u], 330.0 * u, u)?;
+    let [left, right] = [middle - 305.0 * u, middle + 305.0 * u];
+    let mut top = y + HEAD * u;
+    let region =
+        canvas.begin_focus_region(focus::SCREEN, [left, top, right, y + group * u], None, true)?;
+    canvas.focus_delegate(Some(MenuAction::PauseResume), None);
+    let resume = Button::new("Reprendre la partie", Symbol::Play, MenuAction::PauseResume);
+    canvas.plate_button(view, [left, top, right, top + ROW * u], resume, u)?;
+    top += STEP * u;
+    let to = MenuAction::Navigate;
+    for pair in [
+        [
+            Button::new("Mods", Symbol::Grid, MenuAction::PauseModules),
+            Button::new("Paramètres", Symbol::Gear, MenuAction::PauseSettings),
+        ],
+        [
+            Button::new("Amis", Symbol::Players, to(MenuScreen::Friends)),
+            Button::new("Vestiaire", Symbol::Shirt, to(MenuScreen::DressingRoom)),
+        ],
     ] {
-        widgets::button(
-            canvas,
-            view,
-            [x, y, right, y + button_height],
-            variant,
-            label,
-            Some(action),
-        )?;
-        y += button_height + gap;
+        let sides = [[left, middle - 4.0 * u], [middle + 4.0 * u, right]];
+        for (button, [x0, x1]) in pair.into_iter().zip(sides) {
+            canvas.plate_button(view, [x0, top, x1, top + ROW * u], button, u)?;
+        }
+        top += STEP * u;
     }
     if recording(view) {
-        widgets::button(
-            canvas,
-            view,
-            [x, y, right, y + button_height],
-            Variant::Secondary,
-            "Save last 30 seconds",
-            Some(MenuAction::Replays(launcher::replays::Action::SaveRecent)),
-        )?;
-        y += button_height + gap;
+        let save = MenuAction::Replays(launcher::replays::Action::SaveRecent);
+        let button = Button::new("Garder les 30 dernières secondes", Symbol::Record, save);
+        canvas.plate_button(view, [left, top, right, top + ROW * u], button, u)?;
+        top += STEP * u;
     }
-    if compact {
-        widgets::button(
-            canvas,
-            view,
-            [x, y, right, y + button_height],
-            Variant::Neutral,
-            "Dressing Room",
-            Some(MenuAction::Navigate(MenuScreen::DressingRoom)),
-        )?;
-        y += button_height + gap;
+    let quit = Button {
+        color: RED,
+        ..Button::new(
+            "Quitter la partie",
+            Symbol::Cross,
+            MenuAction::PauseDisconnect,
+        )
+    };
+    canvas.plate_button(view, [left, top, right, top + ROW * u], quit, u)?;
+    canvas.end_focus_region(region);
+    canvas.plate_version(size, u)?;
+    if view.updates.ready.is_some() {
+        let at = [18.0 * u, size[1] - 56.0 * u];
+        canvas.plain_text("Mise à jour prête", at, CAPTION * u, false, BLUE)?;
     }
-    let quit = translate("pauseScreen.quit").unwrap_or_else(|| "Save & Quit".into());
-    widgets::button(
-        canvas,
-        view,
-        [x, y, right, y + button_height],
-        Variant::Neutral,
-        &quit,
-        Some(MenuAction::PauseDisconnect),
-    )?;
-    if compact {
+    if size[0] < CHARACTER_WIDTH * u {
         return Ok(None);
     }
-    let character = [action_right + canvas.r(1.6), top, left + width, bottom];
-    widgets::panel(canvas, character)?;
-    let cx = character[0] + pad;
-    let cr = character[2] - pad;
-    canvas.text_line(
-        "YOUR CHARACTER",
-        [cx, top + vertical_pad],
-        cr - cx,
-        HEADER5,
-        TEXT,
-    )?;
-    canvas.text_line(
-        launcher::menu::profile::current_name(view),
-        [cx, top + vertical_pad + heading_height],
-        cr - cx,
-        CAPTION,
-        TEXT_DIMMER,
-    )?;
-    let footer_top = bottom - vertical_pad - action_height;
-    widgets::button(
-        canvas,
-        view,
-        [cx, footer_top, cr, bottom - vertical_pad],
-        Variant::Secondary,
-        "Dressing Room",
-        Some(MenuAction::Navigate(MenuScreen::DressingRoom)),
-    )?;
-    let hint = [
-        cx,
-        footer_top - canvas.r(3.6),
-        cr,
-        footer_top - canvas.r(1.2),
-    ];
-    canvas.text_centred("Drag to rotate", hint, CAPTION, TEXT_DIMMER, false)?;
-    let preview = [
-        cx,
-        top + vertical_pad + canvas.r(7.2),
-        cr,
-        hint[1] - canvas.r(0.8),
-    ];
+    let x = middle - 632.0 * u;
+    let preview = [x - 130.0 * u, y + 66.0 * u, x + 130.0 * u, y + 426.0 * u];
     Ok(Some(CharacterPreview {
         control: preview,
         clip: preview,

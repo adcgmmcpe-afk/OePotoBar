@@ -108,14 +108,8 @@ pub fn paint_world_backdrop(
         return Ok(());
     }
     let px = frame.metrics.scale.get() * FONT_DESIGN_PIXEL_TEXELS as f32;
-    let paint = backdrop.paint(px * frame.metrics.dpi_scale.get());
-    let Some(mesh) = WORLD.with(|cache| {
-        cache
-            .borrow_mut()
-            .get_or_build((frame.solid_page, paint_bits(paint)), |(page, _)| {
-                cover_quad(page, paint, UiBlendMode::Backdrop)
-            })
-    }) else {
+    let gui_physical = px * frame.metrics.dpi_scale.get();
+    let Some(mesh) = backdrop_mesh(frame.solid_page, backdrop, gui_physical) else {
         return Ok(());
     };
     let group = ui::UiNodeId::new(*frame.next);
@@ -129,6 +123,19 @@ pub fn paint_world_backdrop(
         .nodes
         .push(UiNode::new(id, Some(group), bounds).with_visual(UiVisual::Mesh(mesh)));
     Ok(())
+}
+
+/// The cached quad showing the scene through `backdrop` over a whole node, at `gui_physical`
+/// physical pixels per blur unit; `page` is any resident texture page.
+pub fn backdrop_mesh(page: u16, backdrop: Backdrop, gui_physical: f32) -> Option<Arc<UiMesh>> {
+    let paint = backdrop.paint(gui_physical);
+    WORLD.with(|cache| {
+        cache
+            .borrow_mut()
+            .get_or_build((page, paint_bits(paint)), |(page, _)| {
+                cover_quad(page, paint, UiBlendMode::Backdrop)
+            })
+    })
 }
 
 type BackdropKey = (u16, [u32; 3]);

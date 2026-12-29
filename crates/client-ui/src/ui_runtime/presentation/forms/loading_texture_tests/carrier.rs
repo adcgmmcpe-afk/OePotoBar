@@ -125,9 +125,7 @@ fn settled(
 
 /// The native title's painted bounds, rather than the omitted JSON title control.
 pub(super) fn title_bounds(presentation: &UiPresentationRuntime) -> ui::UiRect {
-    let icon = presentation
-        .title_icon(&presentation.menu.menu_artwork.refs)
-        .unwrap();
+    let icon = presentation.home_title_icon().unwrap();
     presentation
         .publication
         .last_frame
@@ -227,7 +225,7 @@ fn dimension_frame_draws_brand_and_backdrop_without_source_files() {
         (title.min().y() + height * 0.4) as u32,
     );
     assert!(
-        logo[0] > 100 && logo[0] > logo[1] && logo[0] > logo[2],
+        logo[2] > 100 && logo[2] > logo[1] && logo[2] > logo[0],
         "{logo:?}"
     );
     let original = image::load_from_memory(launcher::branding::TITLE).unwrap();

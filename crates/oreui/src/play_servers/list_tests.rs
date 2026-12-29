@@ -319,7 +319,7 @@ fn server_list_highlights_fade_for_hover_selection_and_focus_and_can_be_disabled
     let alpha = |nodes: &[([f32; 4], [u8; 4])]| {
         nodes
             .iter()
-            .find(|(bounds, _)| *bounds == b)
+            .find(|(_, color)| color[..3] == super::super::theme::NEUTRAL80.hovered[..3])
             .map_or(0, |(_, color)| color[3])
     };
     assert_eq!(alpha(&start), 0);
