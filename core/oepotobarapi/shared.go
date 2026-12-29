@@ -9,7 +9,7 @@ import (
 
 const (
 	// ShareBaseURL is the origin of the OePotoBar share service; empty keeps sharing off.
-	ShareBaseURL = ""
+	ShareBaseURL = "https://oepotobar-share.onrender.com"
 	// ShareProofPrefix keeps a proof made for the share service useless to any other API.
 	ShareProofPrefix = "oepotobar-share/v1/auth:"
 	// BuiltinNamespace prefixes the cosmetics shipped inside the client.
