@@ -2,7 +2,7 @@
 use launcher::skin_import::{self, SkinPackEntry};
 use {super::*, launcher::install_layout::InstallLayout};
 
-/// Imports a loose PNG and sibling JSON, or every skin declared by a skin-pack archive.
+/// Imports a loose PNG and sibling JSON, or the skins declared by a skin-pack archive or folder.
 pub fn import(
     layout: &InstallLayout,
     view: &mut DressingRoomView,
@@ -10,13 +10,15 @@ pub fn import(
 ) -> Result<(), String> {
     let entries = if source
         .extension()
-        .is_some_and(|v| v.eq_ignore_ascii_case("mcpack"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("mcpack") || v.eq_ignore_ascii_case("zip"))
     {
         skin_import::parse_skin_pack(&read_bounded(
             source,
             resource_pack::MAX_ARCHIVE_BYTES as u64,
         )?)
         .map_err(|error| error.to_string())?
+    } else if let Some(pack) = unpacked(source)? {
+        skin_import::parse_skin_pack(&pack).map_err(|error| error.to_string())?
     } else {
         let png = if source
             .extension()
@@ -50,6 +52,8 @@ pub fn import(
         } else {
             None
         };
+        let image = png_bytes(&png)?;
+        let geometry = geometry.or_else(|| skin_import::cape_sheet::model(&image));
         vec![SkinPackEntry {
             animated_pack: None,
             name: png
@@ -57,7 +61,7 @@ pub fn import(
                 .and_then(|v| v.to_str())
                 .unwrap_or("Imported skin")
                 .to_owned(),
-            png: png_bytes(&png)?,
+            png: image,
             model: if geometry.is_some() {
                 SkinModel::Custom
             } else {
@@ -107,6 +111,29 @@ pub fn import(
             Err(error)
         }
     }
+}
+
+/// Packs the folder around `source`: one listed texture, or everything for its metadata files.
+fn unpacked(source: &Path) -> Result<Option<Vec<u8>>, String> {
+    let (Some(directory), Some(name)) = (
+        source.parent(),
+        source.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Ok(None);
+    };
+    let name = name.to_ascii_lowercase();
+    let texture = match name.as_str() {
+        "skins.json" | "manifest.json" | "geometry.json" => None,
+        // A model of its own takes precedence over the surrounding pack.
+        name if name.ends_with(".png")
+            && !source.with_extension("json").exists()
+            && !source.with_extension("geo.json").exists() =>
+        {
+            Some(name)
+        }
+        _ => return Ok(None),
+    };
+    skin_import::folder::pack_folder(directory, texture).map_err(|error| error.to_string())
 }
 
 /// A library being extended, which replaces the view only once the whole import succeeds.
@@ -509,3 +536,6 @@ fn with_builtin(
         animations: source.animations.clone(),
     }))
 }
+
+#[cfg(test)]
+mod tests;

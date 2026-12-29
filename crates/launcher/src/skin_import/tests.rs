@@ -3,7 +3,7 @@ use std::io::Write;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 /// Makes an original, drawable non-humanoid model for import tests.
-fn geometry(name: &str) -> Vec<u8> {
+pub(super) fn geometry(name: &str) -> Vec<u8> {
     serde_json::json!({"format_version":"1.12.0","minecraft:geometry":[{
         "description":{"identifier":name,"texture_width":64,"texture_height":64},
         "bones":[{"name":"body","cubes":[{"origin":[-12,0,-4],"size":[24,8,8],"uv":[0,0]}]}]

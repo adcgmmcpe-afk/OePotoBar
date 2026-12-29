@@ -11,6 +11,9 @@ use std::{
 use zip::ZipArchive;
 
 mod animation;
+pub mod cape_sheet;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod folder;
 pub mod picked;
 
 /// Combined decoded base skins and animated texture strips in one library.
@@ -139,8 +142,7 @@ impl<T: AsRef<[u8]>> SkinPackReader<T> {
             &format!("{root}manifest.json"),
             resource_pack::MAX_MANIFEST_BYTES,
         )?;
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&manifest).map_err(|_| SkinImportError::Metadata)?;
+        let manifest: serde_json::Value = json(&manifest)?;
         let modules = manifest
             .get("modules")
             .and_then(|v| v.as_array())
@@ -162,8 +164,7 @@ impl<T: AsRef<[u8]>> SkinPackReader<T> {
             catalog_path,
             render_api::MAX_SKIN_GEOMETRY_SOURCE_BYTES,
         )?;
-        let catalog: Catalog =
-            serde_json::from_slice(&catalog).map_err(|_| SkinImportError::Metadata)?;
+        let catalog: Catalog = json(&catalog)?;
         if catalog.skins.is_empty() {
             return Err(SkinImportError::Metadata);
         }
@@ -354,6 +355,36 @@ pub fn parse_skin_geometry(
         geometry_data: data.into(),
         animations: Arc::from([]),
     }))
+}
+
+/// Parses hand-written pack metadata, which Minecraft lets carry a byte order mark and comments.
+fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, SkinImportError> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    let mut quoted = false;
+    while let Some((&byte, tail)) = rest.split_first() {
+        let end = match (quoted, byte, tail.first()) {
+            (true, b'\\', Some(&escaped)) => {
+                plain.extend([byte, escaped]);
+                rest = &tail[1..];
+                continue;
+            }
+            (false, b'/', Some(b'/')) => rest.iter().position(|&byte| byte == b'\n'),
+            (false, b'/', Some(b'*')) => tail[1..]
+                .windows(2)
+                .position(|pair| pair == b"*/")
+                .map(|index| index + 4),
+            _ => {
+                quoted ^= byte == b'"';
+                plain.push(byte);
+                rest = tail;
+                continue;
+            }
+        };
+        rest = &rest[end.unwrap_or(rest.len())..];
+    }
+    serde_json::from_slice(&plain).map_err(|_| SkinImportError::Metadata)
 }
 
 /// Accepts relative ZIP paths consistently on Windows and Unix.

@@ -12,7 +12,7 @@ const MAX_SKIN_BYTES: u64 = larger(
 const SKINS: Filter = Filter {
     title: "Import skin PNG, geometry JSON, or skin pack",
     name: "Skins",
-    extensions: &["png", "json", "mcpack"],
+    extensions: &["png", "json", "mcpack", "zip"],
     unavailable_hint: "",
     max_bytes: Some(MAX_SKIN_BYTES),
 };
