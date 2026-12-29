@@ -3,6 +3,10 @@
 The API serves production cosmetics. The client downloads, verifies, caches and
 renders them; it does not bundle the catalog artwork.
 
+Items of this client's own, such as the hamster, live in `builtin/` and are built by
+`builtin.rs` through the same validation. Their ids start with `oepotobar:` and are
+relayed by the share service (`core/oepotobarshare`), never by the catalog API.
+
 Editable Blockbench projects, textures, animations, export tooling and the full
 catalog belong in [the private cosmetics repository](https://github.com/cinnabar-mc/cinnabar-cosmetics).
 That repository checks project/export consistency and packaged asset digests in CI.

@@ -18,7 +18,9 @@ import (
 )
 
 const (
-	connectPath  = "/v1/connect"
+	// ConnectPath is the WebSocket route of the v1 API.
+	ConnectPath  = "/v1/connect"
+	connectPath  = ConnectPath
 	tokenTimeout = 30 * time.Second
 	// authTimeout matches the server's deadline for an unauthenticated socket.
 	authTimeout  = 10 * time.Second
@@ -65,6 +67,8 @@ type Options struct {
 	Token     TokenSource
 	OnRelease func(Release)
 	Logger    *slog.Logger
+	// ProofPrefix precedes the nonce in the signed proof; empty selects the account API's.
+	ProofPrefix string
 	// delay overrides the reconnect backoff in tests.
 	delay  func(failures int) time.Duration
 	random func(int64) int64
@@ -82,6 +86,7 @@ type Client struct {
 	delay      func(int) time.Duration
 	wake       chan struct{}
 	random     func(int64) int64
+	proof      string
 	credential credential
 	parameters parameters   // guarded by mu
 	budget     lookupBudget // guarded by mu
@@ -148,6 +153,10 @@ func New(ctx context.Context, options Options) *Client {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	delay := options.delay
+	proof := options.ProofPrefix
+	if proof == "" {
+		proof = proofPrefix
+	}
 	random := options.random
 	if random == nil {
 		random = mathrand.Int64N
@@ -155,7 +164,7 @@ func New(ctx context.Context, options Options) *Client {
 	c := &Client{
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		url: socketURL(base), token: options.Token, onRelease: options.OnRelease,
-		logger: logger, delay: delay, random: random, parameters: defaults(), wake: make(chan struct{}, 1),
+		logger: logger, delay: delay, random: random, proof: proof, parameters: defaults(), wake: make(chan struct{}, 1),
 	}
 	go c.run()
 	return c
@@ -436,7 +445,7 @@ func (c *Client) handshake(ctx context.Context, conn *websocket.Conn, key *ecdsa
 		}
 		switch msg.Type {
 		case typeChallenge:
-			signature, err := sign(key, msg.Nonce)
+			signature, err := sign(key, c.proof, msg.Nonce)
 			if err != nil {
 				return err
 			}

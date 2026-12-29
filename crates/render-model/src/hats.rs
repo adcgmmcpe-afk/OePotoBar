@@ -421,6 +421,7 @@ impl HatPoseCache {
 
 #[cfg(test)]
 mod animation_tests;
+pub mod builtin;
 #[cfg(test)]
 mod catalog_tests;
 mod clip_playback;

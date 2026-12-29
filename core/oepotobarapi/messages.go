@@ -104,12 +104,12 @@ type inbound struct {
 	PublishedAt    string   `json:"published_at"`
 }
 
-// sign returns the unpadded base64url raw r||s ES384 signature over the proof prefix and nonce.
-func sign(key *ecdsa.PrivateKey, nonce string) (string, error) {
+// sign returns the unpadded base64url raw r||s ES384 signature over prefix and nonce.
+func sign(key *ecdsa.PrivateKey, prefix, nonce string) (string, error) {
 	if nonce == "" {
 		return "", errors.New("oepotobarapi: empty challenge")
 	}
-	digest := sha512.Sum384([]byte(proofPrefix + nonce))
+	digest := sha512.Sum384([]byte(prefix + nonce))
 	r, s, err := ecdsa.Sign(rand.Reader, key, digest[:])
 	if err != nil {
 		return "", err

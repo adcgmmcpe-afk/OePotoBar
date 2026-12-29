@@ -20,6 +20,8 @@ pub mod test_support;
 pub const SLOT_COUNT: usize = 6;
 pub const MAX_ITEMS: usize = 256;
 pub const MAX_ASSET_BYTES: usize = 1024 * 1024;
+/// Namespace of the items shipped inside this client, which the OePotoBar share service relays.
+pub const BUILTIN_NAMESPACE: &str = "oepotobar:";
 pub type Slots = BTreeMap<String, Option<String>>;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

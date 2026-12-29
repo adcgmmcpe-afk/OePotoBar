@@ -1,10 +1,14 @@
 //! Admits only catalog content with every asset present and hash-checked in the host cache.
 use launcher::install_layout::InstallLayout;
 
-/// Loads cached optional content without doing network work on the caller's thread.
+/// Loads the bundled items and cached optional content without network work on the caller's thread.
 pub(super) fn load(layout: &InstallLayout) {
+    let bundled = render_model::hats::builtin::prepare();
     let root = launcher_host::cosmetics::cache_dir(layout);
     let Some(catalog) = launcher_host::cosmetics::cached(&root) else {
+        bundled.into_iter().for_each(|item| {
+            render_model::hats::install(item);
+        });
         return;
     };
     // Building rigs dominates menu startup with a populated catalog; registration stays ordered.
@@ -20,6 +24,7 @@ pub(super) fn load(layout: &InstallLayout) {
     let admitted: Vec<String> = prepared
         .into_iter()
         .flatten()
+        .chain(bundled)
         .filter_map(render_model::hats::install)
         .map(|item| item.id().to_owned())
         .collect();

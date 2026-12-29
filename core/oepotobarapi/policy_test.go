@@ -96,7 +96,7 @@ func TestCredentialExpiry(t *testing.T) {
 	if minted != 2 || first == pair.key {
 		t.Fatal("expired pair reused")
 	}
-	signature, _ := sign(pair.key, "nonce-one")
+	signature, _ := sign(pair.key, proofPrefix, "nonce-one")
 	if !verify(&pair.key.PublicKey, "nonce-one", signature) || verify(&pair.key.PublicKey, "nonce-two", signature) {
 		t.Fatal("nonce binding")
 	}

@@ -33,6 +33,12 @@ use navigation::{ARRIVAL, GRAVITY, Hop, STEP, placement};
 /// Squared length a step must exceed to move the follower, which lets it settle at its goal.
 const MIN_STEP_SQUARED: f32 = 0.0000001;
 
+/// Distance from the owner past which a follower stops walking and appears beside them.
+const LEASH: f32 = 8.0;
+/// A follower that stays within `STUCK_RANGE` this long while its place is elsewhere is stuck.
+const STUCK_SECONDS: f32 = 2.0;
+const STUCK_RANGE: f32 = 1.0;
+
 /// Locomotion state selects authored clips without relying on item or bone names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gait {
@@ -141,6 +147,8 @@ pub struct Follower {
     hop: Option<Hop>,
     hop_retry: f32,
     recovery: Option<Vec3>,
+    /// Where the follower last made progress, and the seconds since.
+    stuck: Option<(Vec3, f32)>,
     phase: f32,
     clock: f32,
     trick: Option<(u8, f32)>,
@@ -161,12 +169,58 @@ impl Follower {
         self.feet
     }
 
+    /// Drops the current place, so the next step starts again beside the owner.
+    fn relocate(&mut self) {
+        self.feet = None;
+        self.goal = None;
+        self.goal_owner = None;
+        self.velocity = Vec3::ZERO;
+        self.vertical = 0.0;
+        self.hop = None;
+        self.recovery = None;
+        self.trick = None;
+        self.stuck = None;
+    }
+
+    /// Moves one step, then relocates a follower left too far behind or stuck in the terrain.
+    /// It stays put while the owner has no free standing place beside them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn advance(
+        &mut self,
+        rig: &Rig,
+        owner: Vec3,
+        yaw: f32,
+        seconds: f32,
+        terrain: impl FnMut(Vec3, f32, f32) -> Option<f32>,
+        clip: impl FnMut(Vec3, f32, Vec3) -> Vec3,
+        clear: impl FnMut(Vec3, f32) -> bool,
+    ) -> Option<Frame> {
+        let frame = self.walk(rig, owner, yaw, seconds, terrain, clip, clear);
+        let (Some(feet), Some(goal)) = (self.feet, self.goal) else {
+            self.stuck = None;
+            return frame;
+        };
+        let waiting = frame.is_some() && feet.distance(goal) < STUCK_RANGE * 2.0;
+        let (anchor, since) = self.stuck.unwrap_or((feet, 0.0));
+        self.stuck = if waiting || feet.distance(anchor) > STUCK_RANGE {
+            None
+        } else {
+            Some((anchor, since + seconds.clamp(0.0, 0.15)))
+        };
+        if feet.distance(owner) > LEASH
+            || self.stuck.is_some_and(|(_, since)| since > STUCK_SECONDS)
+        {
+            self.relocate();
+        }
+        frame
+    }
+
     /// Advances using real owner motion. Terrain returns a supported, clear floor under the
     /// candidate footprint, at most `rise` above or `drop` below the candidate's feet.
     /// `clear` validates the full artwork at newly initialized or recovered standing positions.
     /// Missing terrain freezes movement and never becomes an invented air or floor cell.
     #[allow(clippy::too_many_arguments)]
-    pub fn advance(
+    fn walk(
         &mut self,
         rig: &Rig,
         owner: Vec3,
@@ -185,14 +239,7 @@ impl Follower {
         let teleported = self.owner.is_some_and(|old| old.distance(owner) > 8.0);
         self.owner = Some(owner);
         if teleported {
-            self.feet = None;
-            self.goal = None;
-            self.goal_owner = None;
-            self.velocity = Vec3::ZERO;
-            self.vertical = 0.0;
-            self.hop = None;
-            self.recovery = None;
-            self.trick = None;
+            self.relocate();
         }
         if self.goal_owner.is_none_or(|(position, heading)| {
             position.distance(owner) > 0.15 || (heading - yaw).abs() > 0.1

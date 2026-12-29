@@ -81,7 +81,7 @@ func TestClientMessagesConformToPinnedSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signature, err := sign(key, strings.Repeat("A", 43))
+	signature, err := sign(key, proofPrefix, strings.Repeat("A", 43))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,11 @@
+# Free hosting of the cosmetics share service (core/cmd/oepotobar-share) on render.com.
+services:
+  - type: web
+    name: oepotobar-share
+    runtime: go
+    plan: free
+    region: frankfurt
+    rootDir: core
+    buildCommand: go build -trimpath -o oepotobar-share ./cmd/oepotobar-share
+    startCommand: ./oepotobar-share
+    healthCheckPath: /v1/health

@@ -252,7 +252,7 @@ fn controller_admission_and_pose_selection_use_asset_clips() {
 }
 
 #[test]
-fn ordinary_blockage_never_teleports_the_companion() {
+fn a_companion_blocked_for_two_seconds_reappears_beside_its_owner() {
     let rig = rig();
     let mut follower = Follower::default();
     let mut step = |owner| {
@@ -269,12 +269,44 @@ fn ordinary_blockage_never_teleports_the_companion() {
             .unwrap()
     };
     let first = step(Vec3::ZERO);
-    for _ in 0..200 {
-        let frame = step(Vec3::new(0.0, 0.0, 4.0));
+    let owner = Vec3::new(0.0, 0.0, 4.0);
+    for _ in 0..39 {
         assert_eq!(
-            frame.feet, first.feet,
-            "blocked following must wait or route around, never snap to the owner"
+            step(owner).feet,
+            first.feet,
+            "a short blockage must wait or route around"
         );
+    }
+    for _ in 0..3 {
+        step(owner);
+    }
+    let freed = step(owner);
+    assert!(freed.feet.distance(owner) < 2.0, "{:?}", freed.feet);
+    for _ in 0..200 {
+        assert_eq!(step(owner).feet, freed.feet, "a settled pet must stay");
+    }
+}
+
+#[test]
+fn a_companion_left_too_far_behind_reappears_beside_its_owner() {
+    let rig = rig();
+    let mut follower = Follower::default();
+    let mut step = |owner| {
+        follower.advance(
+            &rig,
+            owner,
+            0.0,
+            0.05,
+            |_, _, _| Some(0.0),
+            |_, _, delta| delta,
+            |_, _| true,
+        )
+    };
+    // The owner outruns the pet without any single jump long enough to count as a teleport.
+    for tick in 0..100 {
+        let owner = Vec3::new(0.0, 0.0, tick as f32);
+        let frame = step(owner).unwrap();
+        assert!(frame.feet.distance(owner) < LEASH + 2.0);
     }
 }
 
@@ -546,9 +578,16 @@ fn chasms_walls_and_blocked_recesses_are_not_hopped() {
     ];
     for &(name, strips) in PROFILES {
         let route = Strips(strips).follow(60.0);
-        let last = *route.last().unwrap();
-        assert!(last.z < Strips::SUPPORT + 0.001, "{name} crossed: {last:?}");
-        assert_eq!(heights(&route), (1.0, 1.0), "{name} caused a hop");
+        // Only the relocation of a stuck follower gets past, in one step longer than any stride.
+        let near = |feet: &Vec3| feet.z < Strips::SUPPORT + 0.001;
+        let crossing = route
+            .iter()
+            .position(|feet| !near(feet))
+            .expect("a stuck follower is relocated");
+        let (walked, relocated) = route.split_at(crossing);
+        let stride = relocated[0].z - walked.last().unwrap().z;
+        assert!(stride > 1.0, "{name} was crossed by {stride}");
+        assert_eq!(heights(walked), (1.0, 1.0), "{name} caused a hop");
     }
 }
 

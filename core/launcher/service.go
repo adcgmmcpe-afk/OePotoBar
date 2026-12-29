@@ -70,7 +70,7 @@ type Service struct {
 	cfg       Config
 	logger    *slog.Logger
 	presence  *xboxpresence.Worker
-	oepotobar *oepotobarapi.Client
+	oepotobar *oepotobarapi.Shared
 	signedOut atomic.Bool
 	messaging *catalog.MessagingSession
 
