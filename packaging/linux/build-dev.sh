@@ -9,6 +9,7 @@ out="${1:?usage: build-dev.sh <out.tar.gz>}"
 
 # The `play` profile's settings: release speed without the shipped build's long link.
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=false
+bash "$here/../../examples/mods/modules/build.sh"
 make -C "$here/../.." package-binaries PACKAGE_CARGO_FLAGS='--features oepotobar/developer-control'
 # A build of its own, so its dependencies' features never reach the client.
 cargo build --release --locked --manifest-path "$here/../../Cargo.toml" -p oepotobar-headless

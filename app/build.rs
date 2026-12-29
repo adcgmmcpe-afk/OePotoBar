@@ -1,17 +1,32 @@
 //! Gives the Windows client the 8 MiB main-thread stack macOS and Linux provide by default, and
-//! embeds the icon that Explorer, shortcuts and the taskbar read from the executable.
+//! embeds the icon that Explorer, shortcuts and the taskbar read from the executable. Every client
+//! also embeds its own modules.
 
 use std::path::{Path, PathBuf};
 
 const ICON: &str = "../assets/branding/icon.ico";
+/// Written by `examples/mods/modules/build.sh`; the repository holds no compiled program.
+const MODULES: &str = "../assets/modules/modules.wasm";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={ICON}");
+    println!("cargo:rerun-if-changed={MODULES}");
+    let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    println!("cargo:rerun-if-env-changed=OEPOTOBAR_RELEASE_CHANNEL");
+    let modules = std::fs::read(MODULES).unwrap_or_else(|error| {
+        assert!(
+            std::env::var_os("OEPOTOBAR_RELEASE_CHANNEL").is_none_or(|channel| channel.is_empty()),
+            "a published client needs its modules, {MODULES}: {error}"
+        );
+        println!("cargo:warning=modules missing: run examples/mods/modules/build.sh");
+        Vec::new()
+    });
+    std::fs::write(output.join("modules.wasm"), modules).expect("write the modules program");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
         let icon = std::fs::read(Path::new(ICON)).expect("read the application icon");
-        let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("icon.res");
+        let output = output.join("icon.res");
         std::fs::write(&output, icon_resource(&icon)).expect("write the icon resource");
         println!("cargo:rustc-link-arg-bins={}", output.display());
     }

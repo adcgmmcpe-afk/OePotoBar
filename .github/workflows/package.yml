@@ -87,12 +87,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 "$GITHUB_WORKSPACE/release-tools/packaging/prepare-release.py"
 
+  # One portable program, so every platform embeds the same bytes.
+  modules:
+    name: Built-in modules
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+          path: source
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev
+      - name: Build the modules program
+        run: bash examples/mods/modules/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules/modules.wasm
+          if-no-files-found: error
+
   macos:
     permissions:
       contents: read
       actions: write
     name: macOS ${{ matrix.arch }}
-    needs: prepare
+    needs: [prepare, modules]
     runs-on: macos-15
     timeout-minutes: 120
     strategy:
@@ -151,6 +177,11 @@ jobs:
           store: artifact
       - name: Install icon renderer
         run: brew install librsvg
+      - name: Fetch the built-in modules
+        uses: actions/download-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules
       - name: Build the binaries
         run: |
           bin="$PWD/target/$CARGO_BUILD_TARGET/release"
@@ -278,7 +309,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    needs: prepare
+    needs: [prepare, modules]
     runs-on: windows-2025
     timeout-minutes: 120
     env:
@@ -334,6 +365,11 @@ jobs:
           Add-Content $env:GITHUB_PATH $magick.FullName
           Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.dotnet\tools"
           Add-Content $env:GITHUB_PATH "$env:ProgramData\chocolatey\bin"
+      - name: Fetch the built-in modules
+        uses: actions/download-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules
       - name: Build the binaries
         run: |
           make package-binaries PACKAGE_CARGO_FLAGS="--timings --message-format json-render-diagnostics" \
@@ -442,7 +478,7 @@ jobs:
       contents: read
       actions: write
     name: ${{ matrix.name }}
-    needs: prepare
+    needs: [prepare, modules]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -526,6 +562,11 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
           echo "APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
+      - name: Fetch the built-in modules
+        uses: actions/download-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules
       - name: Package
         run: |
           make package-binaries PACKAGE_CARGO_FLAGS="--timings --message-format json-render-diagnostics" \
@@ -601,7 +642,7 @@ jobs:
 
   android-build:
     name: Android arm64 build
-    needs: prepare
+    needs: [prepare, modules]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -641,6 +682,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends librsvg2-bin cmake ninja-build gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+      - name: Fetch the built-in modules
+        uses: actions/download-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules
       # The script signs its own output with a test key; only its aligned, unsigned APK is kept.
       - name: Build the release APK
         run: bash packaging/android/build-apk.sh
@@ -706,7 +752,7 @@ jobs:
 
   ios:
     name: iOS arm64 IPA
-    needs: prepare
+    needs: [prepare, modules]
     runs-on: ${{ needs.prepare.outputs.ios_runner }}
     timeout-minutes: 180
     env:
@@ -736,6 +782,11 @@ jobs:
           cache: false
       - name: Install the icon renderer
         run: brew install librsvg
+      - name: Fetch the built-in modules
+        uses: actions/download-artifact@v7
+        with:
+          name: modules-program
+          path: source/assets/modules
       # Unsigned: sideloading tools sign it with the installer's Apple ID (docs/ios.md).
       - name: Build the IPA
         run: |
