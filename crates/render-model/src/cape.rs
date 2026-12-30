@@ -59,6 +59,17 @@ fn pose_frames(bones: &[assets::EntityGeometryBone], pivots: &[[f32; 3]]) -> Vec
         .collect()
 }
 
+/// The rotation of a cape hanging on `parent` that trails the wearer's motion. The body's own
+/// lean already carries the cape, so sneaking adds nothing.
+#[must_use]
+pub fn trailing_rotation(parent: Option<&RenderBoneTransform>, input: &JavaCapeInput) -> Quat {
+    let swing = crate::java_animation::java_cape_rotation(&JavaCapeInput {
+        sneaking: false,
+        ..*input
+    });
+    parent.map_or(swing, |parent| Quat::from_array(parent.rotation) * swing)
+}
+
 impl CapeRig {
     /// Retains a resolved mesh with its matching authored bone order and bind frames.
     pub fn new(geometry: ActorRigGeometry, bones: &[assets::EntityGeometryBone]) -> Self {
@@ -154,8 +165,53 @@ impl CapeRig {
         }
     }
 
+    /// Swings a cape posed on its body by the wearer's motion instead of by authored flapping.
+    /// `body` is the pose the cape was retargeted from.
+    pub fn trail(
+        &self,
+        bindings: &[crate::CapeBoneBinding],
+        body: &[RenderBoneTransform],
+        input: &JavaCapeInput,
+        output: &mut [RenderBoneTransform],
+    ) {
+        for ((frame, binding), bone) in self.pose_frames.iter().zip(bindings).zip(output) {
+            if frame.is_cape && (binding.bone.is_some() || !binding.needs_parent) {
+                let parent = binding.parent.and_then(|parent| body.get(parent));
+                bone.rotation = trailing_rotation(parent, input).to_array();
+            }
+        }
+    }
+
     /// Identifies the names and parents used to bind this cape to a body skeleton.
     pub fn binding_key(&self) -> [u8; 32] {
         self.binding_key
+    }
+}
+
+#[cfg(test)]
+mod trailing_tests {
+    use super::*;
+
+    /// The body's lean carries the cape, so sneaking must not lift it a second time.
+    #[test]
+    fn a_trailing_cape_turns_with_its_body_and_ignores_the_sneak_lift() {
+        let running = JavaCapeInput {
+            chase: Vec3::new(0.0, 0.0, 0.5),
+            body_yaw: 180.0,
+            ..Default::default()
+        };
+        let swing = trailing_rotation(None, &running);
+        let sneaking = JavaCapeInput {
+            sneaking: true,
+            ..running
+        };
+        assert_eq!(trailing_rotation(None, &sneaking), swing);
+        let turn = Quat::from_rotation_y(0.7);
+        let body = RenderBoneTransform {
+            rotation: turn.to_array(),
+            translation_scale: [0.0, 1.5, 0.0, 1.0],
+            axis_scale: crate::UNIT_AXIS_SCALE,
+        };
+        assert!(trailing_rotation(Some(&body), &running).abs_diff_eq(turn * swing, 1e-6));
     }
 }

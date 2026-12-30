@@ -144,6 +144,7 @@ fn fixture() -> (ClothRig, ActorRigGeometry) {
             bone: "fabric".into(),
             columns: nx,
             rows: ny,
+            gap: [0.0; 2],
         },
         &["body", "fabric"],
         &mut geometry,
@@ -227,7 +228,7 @@ fn torso_contact_exits_through_the_back_after_rotation() {
     };
     let collider = Collider::biped("body", bone, Mat4::IDENTITY).unwrap();
     let mut point = collider.world.transform_point3(Vec3::new(0.0, -0.4, 0.0));
-    collider.project(&mut point);
+    collider.project(&mut point, 0.0);
     assert!(collider.inverse.transform_point3(point).z > collider.max.z);
 }
 
@@ -496,4 +497,55 @@ fn sprinting_keeps_a_bounded_drape_and_settles_after_stopping() {
         (state.points.last().unwrap().y - 0.425).abs() < 0.1,
         "fabric did not settle after stopping"
     );
+}
+
+/// Bundled capes leave daylight behind the torso instead of sinking into it.
+#[test]
+fn bundled_capes_hang_clear_of_the_jacket() {
+    let root = RenderBoneTransform {
+        rotation: Quat::IDENTITY.to_array(),
+        translation_scale: [0.0, 1.5, 0.0, 1.0],
+        axis_scale: UNIT_AXIS_SCALE,
+    };
+    let still = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+    ];
+    let depth = 2.25 / 16.0;
+    let jacket = ActorRigGeometry::synthetic_cuboid(
+        crate::EntityRigId(1),
+        [-0.25, -0.75, -depth],
+        [0.25, 0.0, depth],
+        1,
+    )
+    .unwrap();
+    let contact = Collider::geometry("jacket", &jacket, 0, root, Mat4::IDENTITY).unwrap();
+    let capes = super::super::builtin::prepare()
+        .into_iter()
+        .filter_map(super::super::install)
+        .filter(|&item| rig(item).is_cape());
+    let mut checked = 0;
+    for item in capes {
+        let base = rig(item).pose(root, super::super::Motion::default());
+        let mut state = ClothState::default();
+        for _ in 0..240 {
+            state
+                .pose(
+                    item,
+                    [base.clone(), base.clone()],
+                    still,
+                    (1.0 / 60.0, 1.0),
+                    std::slice::from_ref(&contact),
+                )
+                .unwrap();
+        }
+        let nearest = state
+            .points
+            .iter()
+            .fold(f32::INFINITY, |near, point| near.min(point.z));
+        assert!(nearest > depth + 0.5 / 16.0, "{nearest}");
+        checked += 1;
+    }
+    assert_eq!(checked, 3);
 }

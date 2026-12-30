@@ -13,10 +13,57 @@ pub(super) struct Animation {
     #[serde(default)]
     pub animations: BTreeMap<String, clip_playback::Definition>,
     pub playback: Option<clip_playback::Sequence>,
+    pub flipbook: Option<Flipbook>,
     pub tip_flex: Option<TipFlex>,
     #[serde(default)]
     pub particles: Vec<super::emitters::Definition>,
 }
+/// Equal frames in reading order from the texture's top left corner, shown in the world. The
+/// mesh addresses the first; galleries and previews keep it still.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Flipbook {
+    columns: u16,
+    rows: u16,
+    /// Frame size in texels.
+    frame: [u16; 2],
+    /// Length of one loop.
+    seconds: f32,
+}
+
+impl Flipbook {
+    /// Whether every frame lies in a texture of this size and the loop has a sane length.
+    pub fn fits(&self, size: [u32; 2]) -> bool {
+        self.columns > 0
+            && self.rows > 0
+            && (0.1..=60.0).contains(&self.seconds)
+            && [self.columns, self.rows]
+                .iter()
+                .zip(self.frame)
+                .zip(size)
+                .all(|((&count, side), whole)| {
+                    side > 0 && u32::from(count) * u32::from(side) <= whole
+                })
+    }
+
+    /// The UV offset and scale of the frame shown at `seconds`.
+    pub fn uv_anim(&self, seconds: f64, size: [u32; 2]) -> [f32; 4] {
+        let count = u32::from(self.columns) * u32::from(self.rows);
+        let phase = (seconds / f64::from(self.seconds)).rem_euclid(1.0);
+        let frame = ((phase * f64::from(count)) as u32).min(count - 1);
+        let columns = u32::from(self.columns);
+        let offset = |index: u32, axis: usize| {
+            index as f32 * f32::from(self.frame[axis]) / size[axis] as f32
+        };
+        [
+            offset(frame % columns, 0),
+            offset(frame / columns, 1),
+            1.0,
+            1.0,
+        ]
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Wind {
     pub axis: String,

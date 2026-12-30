@@ -121,6 +121,7 @@ fn player_cape_replaces_the_wings_texture_and_suppresses_a_separate_cape_draw() 
         |_| None,
         |_| Some(&profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert_eq!(batch.submissions.len(), 2);
@@ -160,6 +161,7 @@ fn a_crowd_of_distinct_skins_keeps_the_nearest_players_cape() {
         |_| None,
         |_| Some(&profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert_eq!(batch.submissions[1].texture_layer, crowd);
@@ -181,6 +183,7 @@ fn capeless_player_keeps_the_pack_wings_texture_without_adding_a_skin_layer() {
         |_| None,
         |_| Some(&profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert_eq!(batch.submissions.len(), 2);
@@ -222,6 +225,7 @@ fn java_cape_motion_cannot_replace_worn_wing_pose_or_glint() {
                 ..Default::default()
             })
         },
+        1.0,
         |_| true,
     );
     assert_eq!(
@@ -257,6 +261,7 @@ fn independent_equal_capes_share_prepared_pixels() {
         |_| None,
         |_| Some(&first_profile),
         |_| None,
+        1.0,
         |_| true,
     );
     apply_capes(
@@ -266,6 +271,7 @@ fn independent_equal_capes_share_prepared_pixels() {
         |_| None,
         |_| Some(&next_profile),
         |_| None,
+        1.0,
         |_| true,
     );
     preparation.finish_fixture_batch();
@@ -276,6 +282,7 @@ fn independent_equal_capes_share_prepared_pixels() {
         |_| None,
         |_| Some(&next_profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert!(
@@ -299,6 +306,7 @@ fn cold_cape_preserves_wings_until_the_worker_is_ready() {
         |_| None,
         |_| Some(&profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert_eq!(pending.submissions[1], wings);
@@ -313,6 +321,7 @@ fn cold_cape_preserves_wings_until_the_worker_is_ready() {
         |_| None,
         |_| Some(&profile),
         |_| None,
+        1.0,
         |_| true,
     );
     assert_eq!(ready.skin_layers.len(), 2);
@@ -350,6 +359,7 @@ fn visibility_hidden_body_keeps_cape_backed_wings_but_never_adds_a_cape() {
             |_| panic!("hidden body must not pose a cape"),
             |_| Some(&profile),
             |_| None,
+            1.0,
             |_| wings,
         );
         assert_eq!(batch.submissions.len(), 2);

@@ -330,7 +330,15 @@ impl HatState {
             if selected.is_empty() {
                 continue;
             }
-            let body = body.clone();
+            let mut body = body.clone();
+            if selected.iter().any(|&item| hats::rig(item).is_cape())
+                && let Some(rig) = stream.authority().actor_rig(id)
+            {
+                crate::presentation::cape::hide_skin_cape(&mut body, rig.bone_names);
+                if !hidden {
+                    batch.submissions[index].input = body.input.clone();
+                }
+            }
             let hidden = hidden || (local && frame.shadow_only_local);
             for &item in selected {
                 if hats::rig(item).is_ground_effect()
@@ -448,6 +456,18 @@ impl HatState {
                 submission.input.current_bones = current;
                 submission.texture_layer = texture_layer;
                 submission.tint = 0;
+                if let Some(uv_anim) = model.uv_anim(self.elapsed) {
+                    submission.uv_anim = uv_anim;
+                }
+                if model.is_cape() {
+                    // The skin's own cape would show through this one.
+                    let covered = batch.submissions.iter_mut().filter(|other| {
+                        other.input.identity.runtime_id == id
+                            && other.input.identity.layer
+                                == crate::presentation::cape::ACTOR_LAYER_CAPE
+                    });
+                    covered.for_each(|other| other.route = ActorRigRoute::NoDraw);
+                }
                 if model.emissive() {
                     submission.material = emissive_material(body.material);
                 }

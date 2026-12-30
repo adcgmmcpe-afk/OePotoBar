@@ -33,6 +33,7 @@ pub struct HatRig {
     world_pixels: Option<SkinRgba8>,
     emitters: Box<[emitters::CosmeticEmitter]>,
     cloth: Option<cloth::ClothRig>,
+    flipbook: Option<cosmetics_animation::Flipbook>,
     companion: Option<companion::Rig>,
     reach: f32,
 }

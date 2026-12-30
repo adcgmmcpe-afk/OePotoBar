@@ -16,7 +16,9 @@ impl Frame {
     /// Samples a bounded cycle on the artwork worker, retaining one camera for all frames.
     fn new(model: &HatRig) -> Self {
         let rotation = Quat::from_rotation_x(-8.0_f32.to_radians())
-            * Quat::from_rotation_y(-20.0_f32.to_radians());
+            * Quat::from_rotation_y(-20.0_f32.to_radians())
+            // A plain cape shows its outside, where its art reads the right way round.
+            * Quat::from_rotation_y(if model.is_cape() { std::f32::consts::PI } else { 0.0 });
         let (mut model_min, mut model_max) =
             (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
         let mut span = Vec3::ZERO;

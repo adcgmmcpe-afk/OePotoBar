@@ -144,6 +144,20 @@ pub(super) fn attach(
             equipment_layers::animate_glint(submission, partial_tick, glint_settings);
         }
     }
+    if let Some(stream) = stream {
+        for body in &mut batch.submissions {
+            let identity = body.input.identity;
+            if identity.layer == render_model::ACTOR_LAYER_BODY
+                && let Some(rig) = stream.authority().actor_rig(identity.runtime_id)
+            {
+                let input = java_posed.get(&identity.runtime_id).map_or_else(
+                    || crate::presentation::cape::trailing_input(&rig, partial_tick),
+                    |posed| posed.cape,
+                );
+                crate::presentation::cape::trail_skin_cape(body, &rig, &input);
+            }
+        }
+    }
     if let (Some(stream), Some((cape, preparation))) = (stream, cape_state.rig(entity_assets)) {
         if !scene.contains_geometry(cape.geometry.id) {
             let _ = scene.insert_geometry(cape.geometry.clone());
@@ -170,6 +184,7 @@ pub(super) fn attach(
             },
             |runtime_id| stream.authority().actor_player_profile(runtime_id),
             |runtime_id| java_posed.get(&runtime_id).map(|posed| posed.cape),
+            partial_tick,
             |runtime_id| wearing_elytra.contains(&runtime_id),
         );
     }

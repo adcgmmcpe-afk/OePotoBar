@@ -1,1 +1,1 @@
-{"wind":{"axis":"x","max_degrees":40,"speed":6,"rise":5,"fall":3,"joints":{"cape":1}}}
+{"cloth":{"bone":"cape","columns":10,"rows":12,"gap":[0.6,2.2]}}

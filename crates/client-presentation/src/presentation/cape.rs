@@ -56,6 +56,86 @@ fn rest_pose(
     )
 }
 
+/// What the wearer's cape trails, at the drawn frame, for any body animation.
+pub(crate) fn trailing_input(rig: &ActorRigSnapshot<'_>, alpha: f32) -> JavaCapeInput {
+    let lerp = |[from, to]: [f32; 2]| from + (to - from) * alpha;
+    let [chase_from, chase_to] = rig.java.cape.map(bevy::math::Vec3::from_array);
+    let turn = (rig.body_yaw - rig.previous_body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+    JavaCapeInput {
+        chase: chase_from.lerp(chase_to, alpha),
+        body_yaw: rig.previous_body_yaw + turn * alpha,
+        bob: lerp(rig.java.bob),
+        walked: lerp(rig.java.walked),
+        sneaking: false,
+    }
+}
+
+/// The bone of a cape modelled into the skin itself.
+fn skin_cape(names: &[Box<str>]) -> Option<usize> {
+    names
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case("cape"))
+}
+
+/// Makes the cape a skin's own model carries trail the wearer like any other cape.
+pub(crate) fn trail_skin_cape(
+    body: &mut ActorRigSubmission,
+    rig: &ActorRigSnapshot<'_>,
+    input: &JavaCapeInput,
+) {
+    let Some(cape) = skin_cape(rig.bone_names) else {
+        return;
+    };
+    let torso = rig
+        .bone_names
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case("body"));
+    let rest = |index: Option<usize>| {
+        index
+            .and_then(|index| rest_pose(rig.rest, index))
+            .map_or(bevy::math::Quat::IDENTITY, |bone| {
+                bevy::math::Quat::from_array(bone.rotation)
+            })
+    };
+    // The cape's authored attitude on the body at rest, which the swing starts from.
+    let hanging = rest(torso).inverse() * rest(Some(cape));
+    edit_bones(body, |bones| {
+        let parent = torso.and_then(|torso| bones.get(torso).copied());
+        if let Some(bone) = bones.get_mut(cape) {
+            let swing = render_model::cape::trailing_rotation(parent.as_ref(), input);
+            bone.rotation = (swing * hanging).to_array();
+        }
+    });
+}
+
+/// Hides the cape a skin's own model carries, for a wearer of another one.
+pub(crate) fn hide_skin_cape(body: &mut ActorRigSubmission, names: &[Box<str>]) {
+    let Some(cape) = skin_cape(names) else {
+        return;
+    };
+    edit_bones(body, |bones| {
+        if let Some(bone) = bones.get_mut(cape) {
+            bone.translation_scale = [0.0; 4];
+        }
+    });
+}
+
+/// Rewrites both frame endpoints, which stay shared when they were.
+fn edit_bones(body: &mut ActorRigSubmission, edit: impl Fn(&mut [RenderBoneTransform])) {
+    let edited = |bones: &Arc<[RenderBoneTransform]>| {
+        let mut bones = bones.to_vec();
+        edit(&mut bones);
+        Arc::from(bones)
+    };
+    let shared = Arc::ptr_eq(&body.input.previous_bones, &body.input.current_bones);
+    body.input.current_bones = edited(&body.input.current_bones);
+    body.input.previous_bones = if shared {
+        Arc::clone(&body.input.current_bones)
+    } else {
+        edited(&body.input.previous_bones)
+    };
+}
+
 /// Queues a published profile's cape and reads only its ready worker result.
 fn cape_of(
     profile: &PlayerProfile,
@@ -76,6 +156,7 @@ pub fn apply_capes<'a>(
     rig_of: impl Fn(u64) -> Option<ActorRigSnapshot<'a>>,
     profile_of: impl Fn(u64) -> Option<&'a PlayerProfile>,
     java_cape: impl Fn(u64) -> Option<JavaCapeInput>,
+    alpha: f32,
     mut elytra_of: impl FnMut(u64) -> bool,
 ) {
     preparation.begin_frame();
@@ -133,23 +214,21 @@ pub fn apply_capes<'a>(
                 submission.input.current_bones = pose;
             }
             None => {
-                let current = cape.pose_bound(
-                    &bindings,
-                    |index| rest_pose(rig.rest, index),
-                    &body.input.current_bones,
-                    None,
-                );
+                let input = trailing_input(&rig, alpha);
+                let hang = |bones: &[RenderBoneTransform]| -> Arc<[RenderBoneTransform]> {
+                    let mut pose = Vec::new();
+                    let rest = |index| rest_pose(rig.rest, index);
+                    cape.pose_bound_into(&bindings, rest, bones, None, &mut pose);
+                    cape.trail(&bindings, bones, &input, &mut pose);
+                    pose.into()
+                };
+                let current = hang(&body.input.current_bones);
                 // Shared body endpoints also share their cape pose and cached matrices.
                 submission.input.previous_bones =
                     if Arc::ptr_eq(&body.input.previous_bones, &body.input.current_bones) {
                         Arc::clone(&current)
                     } else {
-                        cape.pose_bound(
-                            &bindings,
-                            |index| rest_pose(rig.rest, index),
-                            &body.input.previous_bones,
-                            None,
-                        )
+                        hang(&body.input.previous_bones)
                     };
                 submission.input.current_bones = current;
             }

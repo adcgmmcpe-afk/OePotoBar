@@ -506,14 +506,20 @@ pub fn java_cape_angles(input: &JavaCapeInput) -> (f32, f32) {
     )
 }
 
+/// The cape's turn from hanging straight down, in our rig frame.
+#[must_use]
+pub fn java_cape_rotation(input: &JavaCapeInput) -> Quat {
+    let (tilt, side) = java_cape_angles(input);
+    Quat::from_rotation_x(-tilt.to_radians())
+        * Quat::from_rotation_z(side.to_radians())
+        * Quat::from_rotation_y(side.to_radians())
+}
+
 /// The cape bone in our rig frame (blocks) for its bind pivot `pivot`: Java turns the cape about
 /// a point two pixels behind the neck, in model space rather than with the body.
 #[must_use]
 pub fn java_cape_bone(input: &JavaCapeInput, pivot: Vec3) -> (Quat, Vec3) {
-    let (tilt, side) = java_cape_angles(input);
-    let rotation = Quat::from_rotation_x(-tilt.to_radians())
-        * Quat::from_rotation_z(side.to_radians())
-        * Quat::from_rotation_y(side.to_radians());
+    let rotation = java_cape_rotation(input);
     let hinge = rig_from_java_model().transform_point3(Vec3::Z * 2.0 / 16.0);
     (rotation, hinge + rotation * (pivot - hinge))
 }

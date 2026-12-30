@@ -61,12 +61,10 @@ const ITEMS: [Bundled; 5] = [
         texture: include_bytes!("builtin/cape_red.png"),
         ..CAPE
     },
-    // Its lettering is cut out over a gradient that slides inside the cape.
+    // Its lettering plays a loop of gradients.
     Bundled {
         id: "cape_rainbow",
         name: "Cape OePoto arc-en-ciel",
-        model: "cape_rainbow",
-        geometry: include_bytes!("builtin/cape_rainbow.geo.json"),
         texture: include_bytes!("builtin/cape_rainbow.png"),
         animation: include_bytes!("builtin/cape_rainbow.animation.json"),
         ..CAPE
@@ -205,36 +203,23 @@ mod tests {
         );
     }
 
-    /// The gradient stays inside the cape, so only the lettering shows it, and never stops moving.
+    /// Only the lettering's frame moves, and it comes back to the first one.
     #[test]
-    fn the_rainbow_slides_behind_the_lettering() {
-        let item = prepare()
+    fn the_rainbow_loops_through_every_frame() {
+        let capes: Vec<_> = prepare()
             .into_iter()
             .filter_map(super::super::install)
-            .find(|item| item.id() == "oepotobar:cape_rainbow")
-            .unwrap();
-        let rig = super::super::rig(item);
-        let strip = rig.geometry.bone_pivots.len() as u32 - 1;
-        let heights = |seconds, on_strip| {
-            let vertices = rig.preview_vertices(rig.preview_motion(seconds));
-            rig.geometry
-                .vertices
-                .iter()
-                .zip(vertices)
-                .filter(|(source, _)| (source.bone_index == strip) == on_strip)
-                .map(|(_, vertex)| vertex.position[1])
-                .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), y| {
-                    (low.min(y), high.max(y))
-                })
-        };
-        let cape = heights(0.0, false);
-        let mut last = f32::NEG_INFINITY;
-        for step in 0..40 {
-            let (low, high) = heights(f64::from(step) * 0.1, true);
-            assert!(low > cape.0 && high < cape.1, "step {step}");
-            assert!(low > last, "step {step}");
-            last = low;
-        }
+            .map(super::super::rig)
+            .filter(|rig| rig.is_cape())
+            .collect();
+        assert_eq!(capes.len(), 3);
+        assert!(capes[..2].iter().all(|cape| cape.uv_anim(1.0).is_none()));
+        let mut frames: Vec<_> = (0..330)
+            .map(|step| capes[2].uv_anim(f64::from(step) * 0.01 + 0.005).unwrap())
+            .collect();
+        frames.dedup();
+        assert_eq!(frames.len(), 33);
+        assert_eq!(capes[2].uv_anim(3.301), Some([0.0, 0.0, 1.0, 1.0]));
     }
 
     /// The companion keeps the height its author chose, about 0.9 block, and its feet on the ground.

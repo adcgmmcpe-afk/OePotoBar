@@ -33,13 +33,21 @@ pub(super) struct Definition {
     bone: String,
     columns: usize,
     rows: usize,
+    /// Model pixels kept between the fabric and the back and legs, at its top and bottom edges.
+    #[serde(default)]
+    gap: [f32; 2],
 }
+
+/// Widest declared gap between fabric and body, in model pixels.
+const MAX_GAP: f32 = 4.0;
 
 pub(super) struct ClothRig {
     source: usize,
     first: usize,
     columns: usize,
     rows: usize,
+    /// The declared gap in blocks.
+    gap: [f32; 2],
     rest: Vec<Vec3>,
     triangles: Vec<[usize; 3]>,
     constraints: Vec<Constraint>,
@@ -65,6 +73,13 @@ impl ClothRig {
         let nx = definition.columns;
         let ny = definition.rows;
         if !(2..=16).contains(&nx) || !(2..=32).contains(&ny) {
+            return None;
+        }
+        if definition
+            .gap
+            .iter()
+            .any(|gap| !(0.0..=MAX_GAP).contains(gap))
+        {
             return None;
         }
         let source = names.iter().position(|name| *name == definition.bone)?;
@@ -166,10 +181,17 @@ impl ClothRig {
             first,
             columns: nx,
             rows: ny,
+            gap: definition.gap.map(|pixels| pixels / 16.0),
             rest,
             triangles,
             constraints,
         })
+    }
+
+    /// The gap kept behind the body at one particle, in blocks.
+    fn gap_at(&self, index: usize) -> f32 {
+        let down = (index / (self.columns + 1)) as f32 / self.rows as f32;
+        self.gap[0] + (self.gap[1] - self.gap[0]) * down
     }
 }
 
@@ -181,6 +203,14 @@ pub struct Collider {
     min: Vec3,
     max: Vec3,
     back_only: bool,
+    /// The torso and legs, which fabric with a declared gap hangs behind.
+    keeps_gap: bool,
+}
+
+/// Whether a torso or leg bone, by the first part of its name.
+fn keeps_gap(name: &str) -> bool {
+    let root = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    root == "body" || root == "jacket" || root.ends_with("leg") || root.ends_with("pants")
 }
 
 /// Convert the renderer's row-major placement to an affine matrix.
@@ -226,6 +256,7 @@ impl Collider {
             back_only: name.split('.').next().is_some_and(|root| {
                 root.eq_ignore_ascii_case("body") || root.eq_ignore_ascii_case("jacket")
             }),
+            keeps_gap: keeps_gap(name),
         })
     }
 
@@ -286,13 +317,20 @@ impl Collider {
             min: Vec3::from_array(min) / 16.0 - Vec3::splat(margin),
             max: Vec3::from_array(max) / 16.0 + Vec3::splat(margin),
             back_only,
+            keeps_gap: keeps_gap(&name),
         })
     }
 
-    /// Project an interior point to the back of the torso or the nearest limb face.
-    fn project(&self, point: &mut Vec3) {
+    /// Project an interior point to the back of the torso or the nearest limb face, keeping
+    /// `gap` blocks behind the torso and legs.
+    fn project(&self, point: &mut Vec3, gap: f32) {
         let mut local = self.inverse.transform_point3(*point);
-        if !local.cmpgt(self.min).all() || !local.cmplt(self.max).all() {
+        let max = if self.keeps_gap {
+            self.max + Vec3::Z * gap
+        } else {
+            self.max
+        };
+        if !local.cmpgt(self.min).all() || !local.cmplt(max).all() {
             return;
         }
         let (mut axis, mut positive, mut distance) = (2, true, f32::INFINITY);
@@ -300,7 +338,7 @@ impl Collider {
             for i in 0..3 {
                 for sign in [false, true] {
                     let d = if sign {
-                        self.max[i] - local[i]
+                        max[i] - local[i]
                     } else {
                         local[i] - self.min[i]
                     };
@@ -313,7 +351,7 @@ impl Collider {
             }
         }
         local[axis] = if positive {
-            self.max[axis] + CONTACT_SEPARATION
+            max[axis] + CONTACT_SEPARATION
         } else {
             self.min[axis] - CONTACT_SEPARATION
         };
@@ -442,6 +480,7 @@ impl ClothState {
             .map(|p| {
                 let mut offset = *p - pivot;
                 offset.x *= 0.89;
+                offset.z += cloth.gap[0];
                 transform.transform_point3(offset)
             })
             .collect();
@@ -532,15 +571,16 @@ impl ClothState {
         }
         self.last_pins = pins;
         // A reveal or equipment change may draw before the next fixed simulation step.
-        for (point, old) in self
+        for (index, (point, old)) in self
             .points
             .iter_mut()
             .zip(&mut self.old)
+            .enumerate()
             .skip(cloth.columns + 1)
         {
             let before = *point;
             for collider in colliders {
-                collider.project(point);
+                collider.project(point, cloth.gap_at(index));
             }
             *old += *point - before;
         }
@@ -639,9 +679,9 @@ impl ClothState {
                 self.points[c.b] += correction * wb;
             }
             if pass % 2 == 0 {
-                for point in &mut self.points[cloth.columns + 1..] {
+                for (index, point) in self.points.iter_mut().enumerate().skip(cloth.columns + 1) {
                     for collider in colliders {
-                        collider.project(point);
+                        collider.project(point, cloth.gap_at(index));
                     }
                 }
             }

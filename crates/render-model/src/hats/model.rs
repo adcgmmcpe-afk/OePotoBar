@@ -186,6 +186,10 @@ pub(super) fn build(
         .render_flags
         .emissive
         .then(|| emissive_raster(&pixels).into());
+    let flipbook = match definition.flipbook.take() {
+        Some(flipbook) if !flipbook.fits([image.width(), image.height()]) => return None,
+        flipbook => flipbook,
+    };
     let texture = CapeImage {
         width: image.width(),
         height: image.height(),
@@ -282,6 +286,7 @@ pub(super) fn build(
         world_pixels,
         emitters,
         cloth,
+        flipbook,
         wind: definition.wind,
         reach: f32::INFINITY,
     };
@@ -339,6 +344,23 @@ impl HatRig {
             .map(|(reach, chain)| reach + chain)
             .fold(0.0, f32::max);
         Vec3::from_array(self.offset).length() + drawn
+    }
+
+    /// The UV offset and scale of an animated texture's frame at `seconds`.
+    pub fn uv_anim(&self, seconds: f64) -> Option<[f32; 4]> {
+        self.flipbook
+            .as_ref()
+            .map(|flipbook| flipbook.uv_anim(seconds, [self.texture.width, self.texture.height]))
+    }
+
+    /// Whether the item is only a sheet of fabric, which hangs in front of other capes.
+    pub fn is_cape(&self) -> bool {
+        self.cloth.is_some()
+            && self
+                .geometry
+                .vertices
+                .iter()
+                .all(|vertex| vertex.bone_index as usize != self.head)
     }
 
     /// Whether the world draws this item fullbright from [`Self::world_pixels`].
