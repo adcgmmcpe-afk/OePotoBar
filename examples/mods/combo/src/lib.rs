@@ -35,12 +35,13 @@ struct Options {
 }
 
 impl Default for Options {
-    /// The macro's F key, its 300 mouse counts at the sensitivity it was written for, and its click.
+    /// The macro's F key, its 300 mouse counts at the sensitivity it was written for, its
+    /// click, and one and a half times its pace.
     fn default() -> Self {
         Self {
             key: "KeyF".into(),
             up: 17.0,
-            speed: 100.0,
+            speed: 150.0,
             mining: 250.0,
         }
     }
