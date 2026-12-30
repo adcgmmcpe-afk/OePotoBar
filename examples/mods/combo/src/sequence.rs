@@ -106,16 +106,16 @@ const STEPS: [(f32, Held, Look); 23] = [
 /// the game ignores a use within 200 ms of an attack press.
 const fn shortest(step: usize) -> f32 {
     match step {
-        // Rise above the block to place, then hold use over more than one tick.
-        4 | 6 => 87.0,
-        5 => 153.0,
+        // Hold each jump so a late landing still takes it, then use above a full block.
+        4 | 19 => 150.0,
+        5 | 20 => 110.0,
+        6 | 21 => 120.0,
         // From the attack press to the next use.
         9 | 12 => 60.0,
         10 => 90.0,
         11 => 70.0,
         // Fall where the mined block was before the last jump.
         16 => 170.0,
-        19..=21 => 87.0,
         // Land before the next round's jump.
         22 => 160.0,
         _ => 0.0,
@@ -231,7 +231,9 @@ mod tests {
             USE,
             NOTHING,
         ];
-        let length: f32 = STEPS.iter().map(|step| step.0).sum();
+        let length: f32 = (0..STEPS.len())
+            .map(|step| STEPS[step].0.max(shortest(step)))
+            .sum();
         for frame_ms in [2.0, 1000.0 / 60.0, 1000.0 / 30.0] {
             let (changes, turns) = round(frame_ms);
             let inputs: Vec<_> = changes.iter().map(|change| change.1).collect();
@@ -304,7 +306,8 @@ mod tests {
             let gap = |from: usize, to: usize| presses[to].0 - presses[from].0;
             // A frame, and float rounding, may shift either press.
             let frame_ms = frame_ms + 0.1;
-            assert!(gap(0, 1) >= 240.0 - frame_ms, "places above the block");
+            assert!(gap(0, 1) >= 260.0 - frame_ms, "places above the block");
+            assert!(gap(5, 6) >= 260.0 - frame_ms, "uses above the block");
             assert!(gap(2, 3) > 200.0, "uses after the attack hold-off");
             assert!(gap(5, 7) >= 640.0 - frame_ms, "lands before jumping");
         }
