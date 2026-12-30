@@ -29,6 +29,12 @@ const PATIENCE_MS: f32 = 900.0;
 const MINE_AT_MOST_MS: f32 = 1_500.0;
 /// Longest wait for the mined block to come back before the combo gives up.
 const COLLECT_MS: f32 = 4_000.0;
+/// How long a server may take to announce a sale before the stick is used again.
+const SALE_MS: f32 = 400.0;
+/// Presses one sale may take.
+const SALE_TRIES: u8 = 4;
+/// Rounds without any announcement after which a server is taken not to make one.
+const SILENT_ROUNDS: u8 = 3;
 /// Top of a closed trapdoor in its cell. Closing it while the feet are lower locks the player out.
 const TRAPDOOR_TOP: f32 = 0.1875;
 /// Longest wait for a jump to carry the player over a trapdoor and back onto it.
@@ -45,6 +51,8 @@ pub struct Seen {
     pub count: Option<u16>,
     /// Items in the first slot, whatever is held.
     pub stock: Option<u16>,
+    /// Whether the server announced a sale since the last frame.
+    pub sold: bool,
     /// Height of the block under the crosshair.
     pub target: Option<f32>,
     /// The cell of the block under the crosshair.
@@ -84,8 +92,9 @@ enum Step {
     Jump,
     /// Places the held block under the feet, until its count drops.
     Place,
-    /// Uses the held item on the placed block, until its count drops.
-    Use,
+    /// Uses the held item on the placed block, until the server announces the sale or, for
+    /// items a use consumes, until its count drops.
+    Sell,
     /// Closes the trapdoor the jump went through, from above it, and lands on it. Without one,
     /// or with items a use consumes, it is a plain use.
     Close,
@@ -110,8 +119,8 @@ const STEPS: [(Step, bool); 21] = [
     (Step::Click, false),
     (Step::Wait(120.0), false),
     (Step::Select(2), false),
-    (Step::Use, false),
-    (Step::Wait(667.0), false),
+    (Step::Sell, false),
+    (Step::Wait(240.0), false),
     (Step::Select(1), false),
     (Step::Mine, false),
     (Step::Collect, false),
@@ -158,6 +167,8 @@ pub struct Combo {
     /// The first slot's items before placing.
     stock: Option<u16>,
     lost: bool,
+    /// Rounds in a row without an announced sale, while none was ever announced.
+    silent: Option<u8>,
     /// Uses that visibly placed a block without costing one, as in creative.
     free_items: bool,
 }
@@ -179,6 +190,7 @@ impl Default for Combo {
             chest: None,
             stock: None,
             lost: false,
+            silent: Some(0),
             free_items: false,
         }
     }
@@ -213,15 +225,13 @@ impl Combo {
             Step::Select(slot) => self.select(slot, seen, tuning, &mut held),
             Step::Jump => self.jump(seen, &mut held),
             Step::Place => {
-                if self.attempt.is_none() {
+                if self.tries == 0 {
                     self.chest = seen.aimed.map(|[x, y, z]| [x, y + 1, z]);
                     self.stock = seen.stock;
                 }
                 self.item_use(seen, true, &mut held)
             }
-            // Anything else under the crosshair, such as a trapdoor, must not be used.
-            Step::Use if !on_chest && self.attempt.is_none() => self.elapsed >= CONFIRM_MS,
-            Step::Use => self.item_use(seen, false, &mut held),
+            Step::Sell => self.sell(on_chest, seen, &mut held),
             Step::Close => self.close(seen, &mut held),
             Step::Click => {
                 held.attack = on_chest;
@@ -262,7 +272,7 @@ impl Combo {
     pub fn counts_items(&self) -> bool {
         matches!(
             STEPS[self.step].0,
-            Step::Place | Step::Use | Step::Collect | Step::Close
+            Step::Place | Step::Sell | Step::Collect | Step::Close
         )
     }
 
@@ -392,6 +402,43 @@ impl Combo {
         self.elapsed > FLIGHT_MS
     }
 
+    /// Uses the stick on the placed block again until the server announces the sale. Anything else
+    /// under the crosshair, such as a trapdoor, is never used.
+    fn sell(&mut self, on_chest: bool, seen: Seen, held: &mut Held) -> bool {
+        if self.tries > 0 && seen.sold {
+            self.silent = None;
+            return true;
+        }
+        let Some(attempt) = self.attempt else {
+            if !on_chest {
+                return self.elapsed >= PATIENCE_MS + SALE_MS * f32::from(self.tries);
+            }
+            if seen.count.is_some() {
+                return self.item_use(seen, false, held);
+            }
+            if self.since_attack >= USE_AFTER_ATTACK_MS {
+                self.attempt = Some(0.0);
+                self.tries += 1;
+                held.item_use = true;
+            }
+            return false;
+        };
+        if self.before.is_some() {
+            return self.item_use(seen, false, held);
+        }
+        held.item_use = attempt < CLICK_MS;
+        if attempt < SALE_MS {
+            return false;
+        }
+        let silent = self.silent.is_some_and(|rounds| rounds >= SILENT_ROUNDS);
+        if silent || self.tries >= SALE_TRIES {
+            self.silent = self.silent.map(|rounds| rounds.saturating_add(1));
+            return true;
+        }
+        self.attempt = None;
+        false
+    }
+
     /// Presses use until the stack shrinks, or once for items that never do. A use that was
     /// dropped until landing goes back to its jump.
     fn item_use(&mut self, seen: Seen, places_below: bool, held: &mut Held) -> bool {
@@ -517,6 +564,7 @@ mod tests {
                 count: Some(self.counts[usize::from(self.slot)]),
                 target: Some(self.ground - 0.5),
                 stock: Some(self.counts[0]),
+                sold: false,
                 aimed: Some([0, self.ground as i32 - 1, 0]),
                 trapdoors: None,
             }
@@ -724,6 +772,59 @@ mod tests {
             combo.frame(5.0, seen(0), TUNING);
         }
         assert!(combo.step == step && combo.lost_block());
+    }
+
+    /// Runs one sale and returns its presses, when `sold` announces it after the last press.
+    fn sale(
+        combo: &mut Combo,
+        sold: impl Fn(u32, f32) -> bool,
+        aimed: impl Fn(f32) -> bool,
+    ) -> u32 {
+        let chest = [3, 70, -2];
+        combo.go(STEPS.iter().position(|step| step.0 == Step::Sell).unwrap());
+        combo.chest = Some(chest);
+        let (step, mut presses, mut before, mut since) = (combo.step, 0, false, 0.0);
+        for frame in 0..1_000 {
+            let seen = Seen {
+                aimed: aimed(frame as f32 * 5.0).then_some(chest),
+                sold: sold(presses, since),
+                ..Seen::default()
+            };
+            let (held, _) = combo.frame(5.0, seen, TUNING);
+            assert!(!held.item_use || before || seen.aimed.is_some());
+            since += 5.0;
+            if held.item_use && !before {
+                (presses, since) = (presses + 1, 0.0);
+            }
+            before = held.item_use;
+            if combo.step != step {
+                return presses;
+            }
+        }
+        panic!("stuck");
+    }
+
+    #[test]
+    fn the_stick_is_used_until_the_server_announces_the_sale() {
+        let mut combo = Combo::default();
+        let after = |nth| move |presses, since| presses == nth && since > 200.0;
+        assert_eq!(sale(&mut combo, after(1), |_| true), 1);
+        assert_eq!(sale(&mut combo, after(3), |_| true), 3);
+        // A block the server confirms late, and an older sale's message.
+        assert_eq!(sale(&mut combo, after(1), |time| time > 500.0), 1);
+        assert_eq!(sale(&mut combo, |presses, _| presses == 0, |_| true), 4);
+        assert_eq!(sale(&mut combo, |_, _| false, |_| false), 0);
+        // Empty chests never make a server that announces sales count as silent.
+        for _ in 0..6 {
+            assert_eq!(sale(&mut combo, |_, _| false, |_| true), 4);
+        }
+    }
+
+    #[test]
+    fn a_server_without_announcements_gets_one_press() {
+        let mut combo = Combo::default();
+        let presses = [(); 5].map(|()| sale(&mut combo, |_, _| false, |_| true));
+        assert_eq!(presses, [4, 4, 4, 1, 1]);
     }
 
     /// Mining stops at once when anything but the placed block comes under the crosshair.

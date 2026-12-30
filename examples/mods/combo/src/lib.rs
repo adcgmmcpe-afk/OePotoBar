@@ -21,6 +21,8 @@ const ARROWS: [&str; 4] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const REFUSED_KEYS: [&str; 3] = ["MouseLeft", "MouseRight", "Escape"];
 /// How long a message stays, in seconds.
 const MESSAGE_SECONDS: f32 = 8.0;
+/// Chat messages read a frame, the host's most.
+const CHAT_MESSAGES: u32 = 4;
 
 /// The player's saved choices.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +118,8 @@ struct State {
     /// Whether the setup's up and down arrows set the mining time.
     mining: bool,
     combo: Option<Combo>,
+    /// Sequence of the last chat message read.
+    chat: u64,
     /// Seconds the current message still shows.
     message: f32,
 }
@@ -189,9 +193,14 @@ impl State {
     /// Sends the running combo's inputs for this frame. A refused input stops it.
     fn run(&mut self, seconds: f32) {
         let Some(combo) = &mut self.combo else { return };
+        let mut seen = look(combo.counts_items(), combo.climbs_from());
+        for message in player_state::read_chat(self.chat, CHAT_MESSAGES).unwrap_or_default() {
+            self.chat = message.sequence;
+            seen.sold |= announces_sale(&message.text);
+        }
         let (held, turn) = combo.frame(
             seconds * 1_000.0,
-            look(combo.counts_items(), combo.climbs_from()),
+            seen,
             Tuning {
                 speed: self.options.speed / 100.0,
                 up_degrees: self.options.up,
@@ -230,6 +239,24 @@ impl State {
     }
 }
 
+/// Whether a chat line tells the player that their items were sold.
+fn announces_sale(text: &str) -> bool {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(char) = chars.next() {
+        if char == '§' {
+            chars.next();
+        } else {
+            plain.extend(char.to_lowercase());
+        }
+    }
+    // Another player's line starts with their name.
+    let line = plain.trim_start_matches(|char: char| !char.is_alphanumeric());
+    ["vous avez vendu", "you sold", "you have sold"]
+        .iter()
+        .any(|sale| line.starts_with(sale))
+}
+
 /// Reads what the game did with the last inputs. Anything it cannot tell stays unknown.
 fn look(count: bool, climb: Option<f32>) -> Seen {
     let slot = player_state::read_selected_slot()
@@ -256,6 +283,7 @@ fn look(count: bool, climb: Option<f32>) -> Seen {
         target: target.map(|block| block.y),
         aimed: target.map(|at| [at.x, at.y, at.z].map(|axis| axis.floor() as i32)),
         trapdoors,
+        sold: false,
     }
 }
 
@@ -453,6 +481,20 @@ mod tests {
             r#"{"open_bit":{"type":"byte","value":0},"direction":{"type":"int","value":1}}"#
         ));
         assert!(!is_open("minecraft:stone"));
+    }
+
+    #[test]
+    fn only_the_servers_own_line_announces_a_sale() {
+        for line in [
+            "§a» Vous avez vendu 415 items pour 2,871.80$",
+            "» §l§aVous §ravez vendu §e1 item",
+            "You sold 3 items",
+        ] {
+            assert!(announces_sale(line), "{line}");
+        }
+        for line in ["", "§", "jaya : vous avez vendu", "Le coffre est vide"] {
+            assert!(!announces_sale(line), "{line}");
+        }
     }
 
     #[test]
