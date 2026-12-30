@@ -8,9 +8,9 @@ mod sequence;
 
 use mod_api::bindings::{
     Guest,
-    cinnabar::extension::{automation, gameplay, hud, input, player_state, settings},
+    cinnabar::extension::{automation, gameplay, hud, input, player_state, settings, terrain},
 };
-use sequence::{Combo, Seen, Tuning};
+use sequence::{Combo, Seen, Trapdoor, Tuning};
 use std::cell::RefCell;
 
 const SETUP_KEY: &str = "F7";
@@ -191,7 +191,7 @@ impl State {
         let Some(combo) = &mut self.combo else { return };
         let (held, turn) = combo.frame(
             seconds * 1_000.0,
-            look(combo.counts_items()),
+            look(combo.counts_items(), combo.climbs_from()),
             Tuning {
                 speed: self.options.speed / 100.0,
                 up_degrees: self.options.up,
@@ -215,39 +215,110 @@ impl State {
         // Games up to 0.4.5 forget a synthesized hold after one frame, so mining is also asked for.
         .and_then(|()| gameplay::set_block_mining(held.attack))
         .and_then(|()| gameplay::rotate(0.0, turn));
-        if let Err(error) = sent {
+        let lost = combo.lost_block();
+        if lost || sent.is_err() {
             self.combo = None;
             let _ = automation::set_held_input(None);
             let _ = gameplay::set_movement_input(None);
             let _ = gameplay::set_block_mining(false);
             self.message = MESSAGE_SECONDS;
-            let _ = hud::set_label(&format!("Combo : permission manquante ({error})"));
+            let _ = hud::set_label(&match sent {
+                Err(error) => format!("Combo : permission manquante ({error})"),
+                Ok(()) => "Combo STOP : le coffre n'est pas revenu en case 1".into(),
+            });
         }
     }
 }
 
 /// Reads what the game did with the last inputs. Anything it cannot tell stays unknown.
-fn look(count: bool) -> Seen {
+fn look(count: bool, climb: Option<f32>) -> Seen {
     let slot = player_state::read_selected_slot()
         .ok()
         .flatten()
         .map(|selected| selected.slot);
+    let position = player_state::read_world()
+        .ok()
+        .flatten()
+        .map(|world| world.position);
+    let target = gameplay::read_block_target().ok().flatten();
+    let trapdoors = climb
+        .zip(position)
+        .and_then(|(ground, (x, _, z))| read_trapdoors([x, ground, z], target));
     Seen {
         on_ground: gameplay::read_movement()
             .ok()
             .flatten()
             .map(|motion| motion.on_ground),
-        feet: player_state::read_world()
-            .ok()
-            .flatten()
-            .map(|world| world.position.1),
+        feet: position.map(|position| position.1),
         slot,
         count: slot.filter(|_| count).and_then(held_count),
-        target: gameplay::read_block_target()
-            .ok()
-            .flatten()
-            .map(|block| block.y),
+        stock: count.then(first_slot).flatten(),
+        target: target.map(|block| block.y),
+        aimed: target.map(|at| [at.x, at.y, at.z].map(|axis| axis.floor() as i32)),
+        trapdoors,
     }
+}
+
+/// Reads `height` cells upwards from one cell.
+fn read_column([x, y, z]: [i32; 3], height: i32) -> Option<terrain::Region> {
+    let query = terrain::RegionQuery {
+        min: terrain::Position { x, y, z },
+        max: terrain::Position {
+            x: x + 1,
+            y: y + height,
+            z: z + 1,
+        },
+        geometry: terrain::Geometry::empty(),
+    };
+    match terrain::read_region(query, None).ok()? {
+        terrain::ReadResult::Changed(region) => Some(region),
+        _ => None,
+    }
+}
+
+/// Reads the trapdoors in the column of `foot`, from the block it stands in upwards.
+fn read_trapdoors(
+    foot: [f32; 3],
+    target: Option<gameplay::Vector3>,
+) -> Option<[Option<Trapdoor>; 4]> {
+    const HEIGHT: i32 = 7;
+    let [x, y, z] = foot.map(|axis| axis.floor() as i32);
+    let region = read_column([x, y, z], HEIGHT)?;
+    let mut found = [None; 4];
+    let trapdoors = (0..HEIGHT).filter_map(|up| {
+        let state = region
+            .palette
+            .get(usize::from(*region.states.get(up as usize)?))?;
+        state.identifier.as_ref()?.ends_with("trapdoor").then(|| {
+            let bottom = (y + up) as f32;
+            let on = |target: f32, cell: i32| target.floor() as i32 == cell;
+            Trapdoor {
+                y: bottom,
+                open: is_open(state.canonical_state.as_deref().unwrap_or_default()),
+                aimed: target.is_some_and(|at| on(at.x, x) && on(at.y, y + up) && on(at.z, z)),
+            }
+        })
+    });
+    for (slot, trapdoor) in found.iter_mut().zip(trapdoors) {
+        *slot = Some(trapdoor);
+    }
+    Some(found)
+}
+
+/// Whether a block state's text sets its open property.
+fn is_open(state: &str) -> bool {
+    state.split_once("open_bit").is_some_and(|(_, value)| {
+        // A typed value nests its type and value in braces.
+        let value = value.trim_start_matches(['"', ':', '=', ' ']);
+        let end = if value.starts_with('{') {
+            value.find('}')
+        } else {
+            value.find([',', '}', ']'])
+        };
+        value
+            .get(..end.unwrap_or(value.len()))
+            .is_some_and(|value| value.contains('1') || value.contains("true"))
+    })
 }
 
 /// The size of the held stack when a use should shrink it. A tool or a single item such as a
@@ -256,6 +327,13 @@ fn held_count(slot: u8) -> Option<u16> {
     let equipment = player_state::read_equipment().ok().flatten()?;
     let item = equipment.inventory.get(usize::from(slot))?.item.as_ref()?;
     (item.max_durability.is_none() && (item.block || item.count > 1)).then_some(item.count)
+}
+
+/// Items in the first hotbar slot, none being zero.
+fn first_slot() -> Option<u16> {
+    let equipment = player_state::read_equipment().ok().flatten()?;
+    let slot = equipment.inventory.first()?;
+    Some(slot.item.as_ref().map_or(0, |item| item.count))
 }
 
 thread_local! { static STATE: RefCell<State> = RefCell::default(); }
@@ -357,6 +435,24 @@ mod tests {
         // Files saved before the mining time existed keep the player's other choices.
         let older = Options::parse(r#"{"key":"KeyG","speed":100.0,"up":20.0}"#);
         assert_eq!((older.up, older.mining), (20.0, 250.0));
+    }
+
+    #[test]
+    fn open_trapdoors_are_told_from_closed_ones() {
+        for state in [
+            r#"minecraft:trapdoor["direction"=0,"open_bit"=true]"#,
+            r#"{"open_bit":1,"direction":0}"#,
+            r#"{"open_bit":{"type":"byte","value":1},"direction":{"type":"int","value":0}}"#,
+        ] {
+            assert!(is_open(state), "{state}");
+        }
+        assert!(!is_open(
+            r#"["direction"=1,"open_bit"=false,"upside_down_bit"=true]"#
+        ));
+        assert!(!is_open(
+            r#"{"open_bit":{"type":"byte","value":0},"direction":{"type":"int","value":1}}"#
+        ));
+        assert!(!is_open("minecraft:stone"));
     }
 
     #[test]

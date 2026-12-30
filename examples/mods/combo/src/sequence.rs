@@ -25,6 +25,14 @@ const JUMP_TRIES: u8 = 2;
 const SELECT_AGAIN_MS: f32 = 120.0;
 /// Bounds every wait on the game, so an unexpected situation never hangs the combo.
 const PATIENCE_MS: f32 = 900.0;
+/// Longest a placed block is mined.
+const MINE_AT_MOST_MS: f32 = 1_500.0;
+/// Longest wait for the mined block to come back before the combo gives up.
+const COLLECT_MS: f32 = 4_000.0;
+/// Top of a closed trapdoor in its cell. Closing it while the feet are lower locks the player out.
+const TRAPDOOR_TOP: f32 = 0.1875;
+/// Longest wait for a jump to carry the player over a trapdoor and back onto it.
+const FLIGHT_MS: f32 = 2_500.0;
 
 /// What the game reports this frame; `None` is unknown and never blocks for long.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,8 +43,23 @@ pub struct Seen {
     pub slot: Option<u8>,
     /// Items left in the held stack, for items a use consumes.
     pub count: Option<u16>,
+    /// Items in the first slot, whatever is held.
+    pub stock: Option<u16>,
     /// Height of the block under the crosshair.
     pub target: Option<f32>,
+    /// The cell of the block under the crosshair.
+    pub aimed: Option<[i32; 3]>,
+    /// Trapdoors in the player's own column, from the lowest; `None` while unknown.
+    pub trapdoors: Option<[Option<Trapdoor>; 4]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trapdoor {
+    /// Bottom of its cell.
+    pub y: f32,
+    pub open: bool,
+    /// Whether the crosshair is on it.
+    pub aimed: bool,
 }
 
 /// Inputs held for one frame.
@@ -59,21 +82,29 @@ enum Step {
     Select(u8),
     /// Jumps from the ground and waits until a block fits under the feet.
     Jump,
-    /// Uses the held item until its count drops.
+    /// Places the held block under the feet, until its count drops.
+    Place,
+    /// Uses the held item on the placed block, until its count drops.
     Use,
+    /// Closes the trapdoor the jump went through, from above it, and lands on it. Without one,
+    /// or with items a use consumes, it is a plain use.
+    Close,
+    /// Hits the placed block once.
     Click,
-    /// Mines for the player's chosen time.
+    /// Mines the placed block, and never another one.
     Mine,
+    /// Waits until the mined block is back in the first slot, so the climb never leaves it.
+    Collect,
 }
 
 /// One round. A `true` step sneaks.
-const STEPS: [(Step, bool); 20] = [
+const STEPS: [(Step, bool); 21] = [
     (Step::Down(300.0), false),
     (Step::Wait(53.0), false),
     (Step::Select(0), false),
     // Jump while sneaking and place the block on the way up.
     (Step::Jump, true),
-    (Step::Use, true),
+    (Step::Place, true),
     (Step::Wait(120.0), true),
     (Step::Wait(87.0), false),
     (Step::Click, false),
@@ -83,12 +114,13 @@ const STEPS: [(Step, bool); 20] = [
     (Step::Wait(667.0), false),
     (Step::Select(1), false),
     (Step::Mine, false),
+    (Step::Collect, false),
     (Step::Wait(206.0), false),
     // Look back up, jump and use once more.
     (Step::Up(300.0), false),
     (Step::Wait(67.0), false),
     (Step::Jump, false),
-    (Step::Use, false),
+    (Step::Close, false),
     (Step::Wait(120.0), false),
 ];
 
@@ -120,6 +152,12 @@ pub struct Combo {
     last_feet: Option<f32>,
     /// Count and target height before the current use.
     before: Option<Seen>,
+    /// The cell the block is placed in. The player just jumped out of it, so nothing else is
+    /// there, whatever block the server makes of it.
+    chest: Option<[i32; 3]>,
+    /// The first slot's items before placing.
+    stock: Option<u16>,
+    lost: bool,
     /// Uses that visibly placed a block without costing one, as in creative.
     free_items: bool,
 }
@@ -138,6 +176,9 @@ impl Default for Combo {
             rising: false,
             last_feet: None,
             before: None,
+            chest: None,
+            stock: None,
+            lost: false,
             free_items: false,
         }
     }
@@ -157,6 +198,7 @@ impl Combo {
             ..Held::default()
         };
         let mut turn = 0.0;
+        let on_chest = self.chest.is_some() && seen.aimed == self.chest;
         let done = match step {
             Step::Wait(length) => self.elapsed >= length / tuning.speed,
             Step::Down(length) => {
@@ -170,14 +212,35 @@ impl Combo {
             }
             Step::Select(slot) => self.select(slot, seen, tuning, &mut held),
             Step::Jump => self.jump(seen, &mut held),
-            Step::Use => self.item_use(seen, sneak, &mut held),
+            Step::Place => {
+                if self.attempt.is_none() {
+                    self.chest = seen.aimed.map(|[x, y, z]| [x, y + 1, z]);
+                    self.stock = seen.stock;
+                }
+                self.item_use(seen, true, &mut held)
+            }
+            // Anything else under the crosshair, such as a trapdoor, must not be used.
+            Step::Use if !on_chest && self.attempt.is_none() => self.elapsed >= CONFIRM_MS,
+            Step::Use => self.item_use(seen, false, &mut held),
+            Step::Close => self.close(seen, &mut held),
             Step::Click => {
-                held.attack = true;
+                held.attack = on_chest;
                 self.elapsed >= ATTACK_MS
             }
             Step::Mine => {
-                held.attack = true;
-                self.elapsed >= tuning.mining_ms
+                held.attack = on_chest;
+                // Broken, or never there. A tougher block gets more than the chosen time.
+                (!on_chest && self.elapsed >= CONFIRM_MS)
+                    || self.elapsed >= tuning.mining_ms.max(MINE_AT_MOST_MS)
+            }
+            Step::Collect => {
+                held.attack = on_chest;
+                self.lost = self.elapsed >= COLLECT_MS;
+                !on_chest
+                    && match (self.stock, seen.stock) {
+                        (Some(before), Some(now)) => now >= before,
+                        _ => self.elapsed >= CONFIRM_MS,
+                    }
             }
         };
         if held.attack && self.attempt.is_none() {
@@ -187,6 +250,9 @@ impl Combo {
         self.last_feet = seen.feet.or(self.last_feet);
         if done {
             self.jumps = if step == Step::Jump { self.jumps } else { 0 };
+            if step == Step::Collect {
+                self.chest = None;
+            }
             self.go((self.step + 1) % STEPS.len());
         }
         (held, turn)
@@ -194,7 +260,25 @@ impl Combo {
 
     /// Whether this step reads the held stack, which costs the host more than the other reads.
     pub fn counts_items(&self) -> bool {
-        STEPS[self.step].0 == Step::Use
+        matches!(
+            STEPS[self.step].0,
+            Step::Place | Step::Use | Step::Collect | Step::Close
+        )
+    }
+
+    /// Whether the placed block never came back. Going on would leave it behind.
+    pub fn lost_block(&self) -> bool {
+        self.lost
+    }
+
+    /// The height the current climb started from while trapdoors matter, which is from its jump on.
+    pub fn climbs_from(&self) -> Option<f32> {
+        (STEPS[self.step].0 == Step::Close
+            || STEPS
+                .get(self.step + 1)
+                .is_some_and(|next| next.0 == Step::Close))
+        .then_some(self.ground)
+        .flatten()
     }
 
     fn go(&mut self, step: usize) {
@@ -261,11 +345,67 @@ impl Combo {
         rise >= BLOCK_RISE || falling || attempt > PATIENCE_MS
     }
 
+    /// Waits until the trapdoor above the jump can close under the feet, then uses it until the
+    /// game shows it closed. A jump that falls back below it is repeated.
+    fn close(&mut self, seen: Seen, held: &mut Held) -> bool {
+        let above = |ground: f32| {
+            seen.trapdoors?
+                .into_iter()
+                .flatten()
+                .find(|trapdoor| trapdoor.y > ground.floor())
+        };
+        let (Some(ground), Some(feet)) = (self.ground, seen.feet) else {
+            return self.item_use(seen, false, held);
+        };
+        if seen.count.is_some() {
+            return self.item_use(seen, false, held);
+        }
+        let Some(trapdoor) = above(ground) else {
+            // Terrain answers a frame or two late.
+            return if seen.trapdoors.is_none() && self.elapsed < CONFIRM_MS {
+                false
+            } else {
+                self.item_use(seen, false, held)
+            };
+        };
+        let landed = seen.on_ground == Some(true);
+        if landed && feet >= trapdoor.y {
+            return true;
+        }
+        if landed && self.elapsed > CLICK_MS {
+            if self.jumps < JUMP_TRIES {
+                self.jumps += 1;
+                self.go(self.step - 1);
+                return false;
+            }
+            return true;
+        }
+        if let Some(attempt) = self.attempt {
+            held.item_use = attempt < CLICK_MS && trapdoor.open;
+            if trapdoor.open && attempt >= CONFIRM_MS {
+                self.attempt = None;
+            }
+        } else if trapdoor.open && trapdoor.aimed && feet >= trapdoor.y + TRAPDOOR_TOP {
+            self.attempt = Some(0.0);
+            held.item_use = true;
+        }
+        self.elapsed > FLIGHT_MS
+    }
+
     /// Presses use until the stack shrinks, or once for items that never do. A use that was
     /// dropped until landing goes back to its jump.
     fn item_use(&mut self, seen: Seen, places_below: bool, held: &mut Held) -> bool {
         let Some(attempt) = self.attempt else {
-            if self.since_attack >= USE_AFTER_ATTACK_MS {
+            // On a block lower than a full one, such as a trapdoor, a block fits only later.
+            let fits = !places_below
+                || seen.on_ground != Some(false)
+                || match (seen.feet, seen.target, self.last_feet) {
+                    (Some(feet), Some(target), Some(last)) => {
+                        feet >= target + 0.5 + BLOCK_RISE || feet < last - 0.001
+                    }
+                    _ => true,
+                };
+            if self.since_attack >= USE_AFTER_ATTACK_MS && fits {
                 self.attempt = Some(0.0);
                 self.tries += 1;
                 self.before.get_or_insert(seen);
@@ -342,6 +482,11 @@ mod tests {
         last_attack: f32,
         counts: [u16; 3],
         ground: f32,
+        /// Uses that worked, by slot, and blocks mined with the time spent on the current one.
+        uses: [u16; 3],
+        chest: bool,
+        mined: u32,
+        mining: f32,
         /// Uses, jumps and selections to lose: every nth.
         lose: Option<u32>,
         inputs: u32,
@@ -371,6 +516,9 @@ mod tests {
                 slot: Some(self.slot),
                 count: Some(self.counts[usize::from(self.slot)]),
                 target: Some(self.ground - 0.5),
+                stock: Some(self.counts[0]),
+                aimed: Some([0, self.ground as i32 - 1, 0]),
+                trapdoors: None,
             }
         }
 
@@ -394,8 +542,25 @@ mod tests {
                     if !self.free {
                         self.counts[usize::from(self.slot)] -= 1;
                     }
-                    self.ground += if below { 1.0 } else { 0.0 };
+                    self.uses[usize::from(self.slot)] += 1;
+                    if below {
+                        assert!(!self.chest, "placed on its own block");
+                        self.ground += 1.0;
+                        self.chest = true;
+                    }
                 }
+            }
+            assert!(!held.attack || self.chest, "attacked the world");
+            self.mining = if held.attack {
+                self.mining + millis
+            } else {
+                0.0
+            };
+            if self.mining > 200.0 {
+                (self.chest, self.mining) = (false, 0.0);
+                self.mined += 1;
+                self.counts[0] += u16::from(!self.free);
+                self.ground -= 1.0;
             }
             self.before = held;
             self.time += millis;
@@ -440,8 +605,8 @@ mod tests {
         for frame_ms in [2.0, 7.0, 1000.0 / 60.0, 1000.0 / 30.0] {
             for lose in [None, Some(5), Some(4), Some(3)] {
                 let (game, round) = play(Game::new(lose), 40, frame_ms);
-                assert_eq!(game.counts, [460; 3], "lose {lose:?} at {frame_ms} ms");
-                assert_eq!(game.attacks, 80);
+                assert_eq!(game.uses, [40; 3], "lose {lose:?} at {frame_ms} ms");
+                assert_eq!((game.attacks, game.mined), (80, 40));
                 assert!(lose.is_some() || round < 2_700.0, "{round} ms a round");
             }
         }
@@ -453,40 +618,135 @@ mod tests {
         game.free = true;
         let (game, _) = play(game, 10, 5.0);
         assert_eq!(game.counts, [500; 3]);
-        assert_eq!(game.ground, 10.0);
+        assert_eq!((game.uses, game.mined), ([10; 3], 10));
         // Three selections, two jumps and three uses a round, none repeated.
         assert_eq!(game.inputs, 80);
     }
 
-    #[test]
-    fn nothing_known_about_the_game_still_plays_the_combo() {
-        let (mut combo, mut uses, mut before) = (Combo::default(), 0, false);
-        for _ in 0..2_000 {
-            let (held, _) = combo.frame(5.0, Seen::default(), TUNING);
-            uses += u32::from(held.item_use && !before);
+    /// Flies one jump of the last two steps through an open trapdoor three blocks up.
+    fn climb(aimed_below: f32, lose: u32) -> (u32, bool, f32) {
+        let jump = STEPS.iter().rposition(|step| step.0 == Step::Jump).unwrap();
+        let mut combo = Combo {
+            step: jump,
+            ..Combo::default()
+        };
+        let (mut feet, mut rise, mut open) = (64.1875_f32, 0.0_f32, true);
+        let (mut presses, mut before, mut tick) = (0, false, 0.0);
+        for _ in 0..1_500 {
+            let floor = if !open { 67.1875 } else { 64.1875 };
+            let grounded = feet <= floor && rise == 0.0;
+            let trapdoor = |y, open, aimed| Some(Trapdoor { y, open, aimed });
+            let aimed = open && feet < 67.0 + aimed_below;
+            let seen = Seen {
+                on_ground: Some(grounded),
+                feet: Some(feet),
+                slot: Some(1),
+                trapdoors: Some([
+                    trapdoor(64.0, false, !aimed),
+                    trapdoor(67.0, open, aimed),
+                    trapdoor(70.0, true, false),
+                    None,
+                ]),
+                ..Seen::default()
+            };
+            let (held, _) = combo.frame(5.0, seen, TUNING);
+            if held.item_use && !before {
+                presses += 1;
+                assert!(feet >= 67.1875, "pressed at {feet}");
+                open &= presses <= lose;
+            }
             before = held.item_use;
+            if combo.step != jump && combo.step != jump + 1 {
+                break;
+            }
+            tick += 5.0;
+            if tick >= 50.0 {
+                tick = 0.0;
+                if grounded && held.jump {
+                    rise = 0.72;
+                }
+                if rise != 0.0 || feet > floor {
+                    feet += rise;
+                    rise = (rise - 0.08) * 0.98;
+                    if rise < 0.0 && feet <= floor {
+                        (feet, rise) = (floor, 0.0);
+                    }
+                }
+            }
         }
-        assert!((9..=15).contains(&uses), "{uses} uses in 10 s");
+        (presses, open, feet)
     }
 
     #[test]
-    fn mining_lasts_the_chosen_time() {
-        for mining_ms in [50.0, 250.0, 1_500.0] {
+    fn the_trapdoor_closes_once_from_above_it_and_the_climb_repeats_until_it_does() {
+        assert_eq!(climb(5.0, 0), (1, false, 67.1875));
+        assert_eq!(climb(0.7, 0), (1, false, 67.1875));
+        let (presses, open, feet) = climb(5.0, 2);
+        assert_eq!((presses, open, feet), (3, false, 67.1875));
+    }
+
+    #[test]
+    fn nothing_known_about_the_game_never_attacks() {
+        let (mut combo, mut uses, mut before) = (Combo::default(), 0, false);
+        for _ in 0..2_000 {
+            let (held, _) = combo.frame(5.0, Seen::default(), TUNING);
+            assert!(!held.attack);
+            uses += u32::from(held.item_use && !before);
+            before = held.item_use;
+        }
+        assert!((6..=12).contains(&uses), "{uses} uses in 10 s");
+    }
+
+    #[test]
+    fn the_climb_waits_for_the_mined_block() {
+        let seen = |stock| Seen {
+            stock: Some(stock),
+            ..Seen::default()
+        };
+        let step = STEPS
+            .iter()
+            .position(|step| step.0 == Step::Collect)
+            .unwrap();
+        let start = || Combo {
+            step,
+            stock: Some(1),
+            ..Combo::default()
+        };
+        let mut combo = start();
+        for _ in 0..200 {
+            combo.frame(5.0, seen(0), TUNING);
+        }
+        assert!(combo.step == step && !combo.lost_block());
+        combo.frame(5.0, seen(1), TUNING);
+        assert!(combo.step == step + 1 && !combo.lost_block());
+        let mut combo = start();
+        for _ in 0..900 {
+            combo.frame(5.0, seen(0), TUNING);
+        }
+        assert!(combo.step == step && combo.lost_block());
+    }
+
+    /// Mining stops at once when anything but the placed block comes under the crosshair.
+    #[test]
+    fn only_the_placed_block_is_mined() {
+        let chest = [3, 70, -2];
+        let others = [None, Some([3, 69, -2]), Some([4, 70, -2])];
+        for other in others {
             let mut combo = Combo {
                 step: STEPS.iter().position(|step| step.0 == Step::Mine).unwrap(),
+                chest: Some(chest),
                 ..Combo::default()
             };
-            let (mining, mut elapsed) = (combo.step, 0.0);
-            let tuning = Tuning {
-                mining_ms,
-                ..TUNING
+            let mining = combo.step;
+            let look = |aimed| Seen {
+                aimed,
+                ..Seen::default()
             };
-            while combo.step == mining {
-                assert!(combo.frame(5.0, Seen::default(), tuning).0.attack);
-                elapsed += 5.0;
+            for _ in 0..100 {
+                assert!(combo.frame(5.0, look(Some(chest)), TUNING).0.attack);
             }
-            assert_eq!(elapsed, mining_ms);
-            assert!(!combo.frame(5.0, Seen::default(), tuning).0.attack);
+            assert!(!combo.frame(5.0, look(other), TUNING).0.attack);
+            assert_ne!(combo.step, mining);
         }
     }
 }
