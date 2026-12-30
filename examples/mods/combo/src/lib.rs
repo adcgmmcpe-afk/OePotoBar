@@ -36,12 +36,12 @@ struct Options {
 
 impl Default for Options {
     /// The macro's F key, its 300 mouse counts at the sensitivity it was written for, its
-    /// click, and one and a half times its pace.
+    /// click, and twice its pace.
     fn default() -> Self {
         Self {
             key: "KeyF".into(),
             up: 17.0,
-            speed: 150.0,
+            speed: 200.0,
             mining: 250.0,
         }
     }
@@ -189,12 +189,11 @@ impl State {
     /// Sends the running combo's inputs for this frame. A refused input stops it.
     fn run(&mut self, seconds: f32) {
         let Some(combo) = &mut self.combo else { return };
-        let speed = self.options.speed / 100.0;
-        // Blocks break in real time, so the speed must not shorten the mining click.
         let (held, turn) = combo.frame(
-            seconds * 1_000.0 * speed,
+            seconds * 1_000.0,
+            self.options.speed / 100.0,
             self.options.up,
-            self.options.mining * speed,
+            self.options.mining,
         );
         let sent = automation::set_held_input(Some(automation::HeldInput {
             attack: held.attack,
