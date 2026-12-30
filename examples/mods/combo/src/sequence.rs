@@ -1,24 +1,46 @@
-//! The combo's timed inputs, independent of the host.
+//! The combo's inputs, independent of the host. Actions the game may drop are checked against
+//! what it reports and sent again, instead of trusting fixed delays.
 
 use std::f32::consts::PI;
 
-/// Longest overrun carried into the next step, so a stutter never skips inputs.
-const MAX_CARRY_MS: f32 = 50.0;
 /// The host's bound on one frame's camera turn.
 const MAX_TURN: f32 = mod_api::MAX_CAMERA_DELTA_RADIANS;
+/// The game ignores a use this long after an attack press; the margin covers a tick.
+const USE_AFTER_ATTACK_MS: f32 = 230.0;
+/// How far the feet must rise before a block fits underneath.
+const BLOCK_RISE: f32 = 1.0;
+/// Shortest click the game's 20 Hz tick always sees.
+const CLICK_MS: f32 = 60.0;
+/// The macro's own left click.
+const ATTACK_MS: f32 = 87.0;
+/// Released time between two presses, so the second is a new press.
+const RELEASE_MS: f32 = 30.0;
+/// How long a use may take to show in the inventory before it counts as dropped.
+const CONFIRM_MS: f32 = 160.0;
+/// Presses one use may take.
+const USE_TRIES: u8 = 3;
+/// Extra jumps when a use above the ground was dropped until landing.
+const JUMP_TRIES: u8 = 2;
+/// A slot selection the game has not applied by then is sent again.
+const SELECT_AGAIN_MS: f32 = 120.0;
+/// Bounds every wait on the game, so an unexpected situation never hangs the combo.
+const PATIENCE_MS: f32 = 900.0;
 
-/// How the view turns over a step.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Look {
-    Still,
-    /// To straight down from any pitch.
-    Down,
-    /// Up by the player's chosen angle.
-    Up,
+/// What the game reports this frame; `None` is unknown and never blocks for long.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub on_ground: Option<bool>,
+    /// Feet height in blocks.
+    pub feet: Option<f32>,
+    pub slot: Option<u8>,
+    /// Items left in the held stack, for items a use consumes.
+    pub count: Option<u16>,
+    /// Height of the block under the crosshair.
+    pub target: Option<f32>,
 }
 
-/// Inputs held for one step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Inputs held for one frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
     pub slot: Option<u8>,
     pub jump: bool,
@@ -27,155 +49,273 @@ pub struct Held {
     pub item_use: bool,
 }
 
-const NOTHING: Held = Held {
-    slot: None,
-    jump: false,
-    sneak: false,
-    attack: false,
-    item_use: false,
-};
-const SNEAK: Held = Held {
-    sneak: true,
-    ..NOTHING
-};
-const JUMP: Held = Held {
-    jump: true,
-    ..NOTHING
-};
-const ATTACK: Held = Held {
-    attack: true,
-    ..NOTHING
-};
-const USE: Held = Held {
-    item_use: true,
-    ..NOTHING
-};
-
-/// Selects a zero-based hotbar slot.
-const fn slot(slot: u8) -> Held {
-    Held {
-        slot: Some(slot),
-        ..NOTHING
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Wait(f32),
+    /// Turns the view over a time: straight down, or up by the player's chosen angle.
+    Down(f32),
+    Up(f32),
+    /// Selects a zero-based hotbar slot and waits until the game holds it.
+    Select(u8),
+    /// Jumps from the ground and waits until a block fits under the feet.
+    Jump,
+    /// Uses the held item until its count drops.
+    Use,
+    Click,
+    /// Mines for the player's chosen time.
+    Mine,
 }
 
-/// One round in milliseconds. It includes the 20 ms the macro waited after every key and click.
-const STEPS: [(f32, Held, Look); 23] = [
-    (300.0, NOTHING, Look::Down),
-    (53.0, NOTHING, Look::Still),
-    (93.0, slot(0), Look::Still),
+/// One round. A `true` step sneaks.
+const STEPS: [(Step, bool); 20] = [
+    (Step::Down(300.0), false),
+    (Step::Wait(53.0), false),
+    (Step::Select(0), false),
     // Jump while sneaking and place the block on the way up.
-    (20.0, SNEAK, Look::Still),
-    (
-        87.0,
-        Held {
-            jump: true,
-            ..SNEAK
-        },
-        Look::Still,
-    ),
-    (153.0, SNEAK, Look::Still),
-    (
-        87.0,
-        Held {
-            item_use: true,
-            ..SNEAK
-        },
-        Look::Still,
-    ),
-    (120.0, SNEAK, Look::Still),
-    (87.0, NOTHING, Look::Still),
-    (87.0, ATTACK, Look::Still),
-    (120.0, NOTHING, Look::Still),
-    (93.0, slot(2), Look::Still),
-    (20.0, USE, Look::Still),
-    (687.0, NOTHING, Look::Still),
-    (93.0, slot(1), Look::Still),
-    (253.0, ATTACK, Look::Still),
-    (206.0, NOTHING, Look::Still),
+    (Step::Jump, true),
+    (Step::Use, true),
+    (Step::Wait(120.0), true),
+    (Step::Wait(87.0), false),
+    (Step::Click, false),
+    (Step::Wait(120.0), false),
+    (Step::Select(2), false),
+    (Step::Use, false),
+    (Step::Wait(667.0), false),
+    (Step::Select(1), false),
+    (Step::Mine, false),
+    (Step::Wait(206.0), false),
     // Look back up, jump and use once more.
-    (300.0, NOTHING, Look::Up),
-    (67.0, NOTHING, Look::Still),
-    (87.0, JUMP, Look::Still),
-    (87.0, NOTHING, Look::Still),
-    (87.0, USE, Look::Still),
-    (220.0, NOTHING, Look::Still),
+    (Step::Up(300.0), false),
+    (Step::Wait(67.0), false),
+    (Step::Jump, false),
+    (Step::Use, false),
+    (Step::Wait(120.0), false),
 ];
 
-/// Real milliseconds a step keeps at any speed: a jump rises and lands at the game's own pace, and
-/// the game ignores a use within 200 ms of an attack press.
-const fn shortest(step: usize) -> f32 {
-    match step {
-        // Hold each jump so a late landing still takes it, then use above a full block.
-        4 | 19 => 150.0,
-        5 | 20 => 110.0,
-        6 | 21 => 120.0,
-        // From the attack press to the next use.
-        9 | 12 => 60.0,
-        10 => 90.0,
-        11 => 70.0,
-        // Fall where the mined block was before the last jump.
-        16 => 170.0,
-        // Land before the next round's jump.
-        22 => 160.0,
-        _ => 0.0,
-    }
+/// The player's choices.
+#[derive(Clone, Copy, Debug)]
+pub struct Tuning {
+    /// Divides the combo's own delays; waits on the game keep its pace.
+    pub speed: f32,
+    pub up_degrees: f32,
+    pub mining_ms: f32,
 }
 
-/// The step that mines for the player's chosen time instead of its own.
-const MINING: usize = 15;
-
 /// A running combo, which repeats until dropped.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Combo {
     step: usize,
+    /// Milliseconds in this step.
     elapsed: f32,
     turned: f32,
+    /// Milliseconds since the last attack press.
+    since_attack: f32,
+    /// Milliseconds since the current press or attempt began, once it has.
+    attempt: Option<f32>,
+    tries: u8,
+    jumps: u8,
+    /// Feet height the current jump started from.
+    ground: Option<f32>,
+    rising: bool,
+    last_feet: Option<f32>,
+    /// Count and target height before the current use.
+    before: Option<Seen>,
+    /// Uses that visibly placed a block without costing one, as in creative.
+    free_items: bool,
+}
+
+impl Default for Combo {
+    fn default() -> Self {
+        Self {
+            step: 0,
+            elapsed: 0.0,
+            turned: 0.0,
+            since_attack: f32::INFINITY,
+            attempt: None,
+            tries: 0,
+            jumps: 0,
+            ground: None,
+            rising: false,
+            last_feet: None,
+            before: None,
+            free_items: false,
+        }
+    }
 }
 
 impl Combo {
-    /// Advances by one frame and returns its inputs and its upward view turn in radians. Every
-    /// step lasts at least one frame, and a turn is always finished before the next step. The
-    /// mining step lasts `mining_ms`, whether or not its block broke; `speed` divides the others,
-    /// down to [`shortest`].
-    pub fn frame(
-        &mut self,
-        millis: f32,
-        speed: f32,
-        up_degrees: f32,
-        mining_ms: f32,
-    ) -> (Held, f32) {
-        let (length, held, look) = STEPS[self.step];
-        let length = if self.step == MINING {
-            mining_ms
-        } else {
-            (length / speed).max(shortest(self.step))
-        };
+    /// Advances by one frame and returns its inputs and its upward view turn in radians.
+    pub fn frame(&mut self, millis: f32, seen: Seen, tuning: Tuning) -> (Held, f32) {
         self.elapsed += millis;
-        let total = match look {
-            Look::Still => 0.0,
-            Look::Down => -PI,
-            Look::Up => up_degrees.to_radians(),
+        self.since_attack += millis;
+        if let Some(attempt) = &mut self.attempt {
+            *attempt += millis;
+        }
+        let (step, sneak) = STEPS[self.step];
+        let mut held = Held {
+            sneak,
+            ..Held::default()
         };
+        let mut turn = 0.0;
+        let done = match step {
+            Step::Wait(length) => self.elapsed >= length / tuning.speed,
+            Step::Down(length) => {
+                turn = self.turn(-PI, length / tuning.speed);
+                self.turned <= -PI + 1e-4
+            }
+            Step::Up(length) => {
+                let total = tuning.up_degrees.to_radians();
+                turn = self.turn(total, length / tuning.speed);
+                self.turned >= total - 1e-4
+            }
+            Step::Select(slot) => self.select(slot, seen, tuning, &mut held),
+            Step::Jump => self.jump(seen, &mut held),
+            Step::Use => self.item_use(seen, sneak, &mut held),
+            Step::Click => {
+                held.attack = true;
+                self.elapsed >= ATTACK_MS
+            }
+            Step::Mine => {
+                held.attack = true;
+                self.elapsed >= tuning.mining_ms
+            }
+        };
+        if held.attack && self.attempt.is_none() {
+            self.attempt = Some(0.0);
+            self.since_attack = 0.0;
+        }
+        self.last_feet = seen.feet.or(self.last_feet);
+        if done {
+            self.jumps = if step == Step::Jump { self.jumps } else { 0 };
+            self.go((self.step + 1) % STEPS.len());
+        }
+        (held, turn)
+    }
+
+    /// Whether this step reads the held stack, which costs the host more than the other reads.
+    pub fn counts_items(&self) -> bool {
+        STEPS[self.step].0 == Step::Use
+    }
+
+    fn go(&mut self, step: usize) {
+        self.step = step;
+        self.elapsed = 0.0;
+        self.turned = 0.0;
+        self.attempt = None;
+        self.tries = 0;
+        self.rising = false;
+        self.before = None;
+    }
+
+    /// This frame's share of a turn of `total` radians over `length` milliseconds.
+    fn turn(&mut self, total: f32, length: f32) -> f32 {
         let target = total * (self.elapsed / length).min(1.0);
         let turn = (target - self.turned).clamp(-MAX_TURN, MAX_TURN);
         self.turned += turn;
-        if self.elapsed >= length && (self.turned - total).abs() < 1e-4 {
-            let step = (self.step + 1) % STEPS.len();
-            *self = Self {
-                step,
-                // An overrun must not eat into time the game needs.
-                elapsed: (self.elapsed - length)
-                    .min(MAX_CARRY_MS)
-                    .min(if shortest(step) > 0.0 {
-                        (STEPS[step].0 / speed - shortest(step)).max(0.0)
-                    } else {
-                        MAX_CARRY_MS
-                    }),
-                turned: 0.0,
-            };
+        turn
+    }
+
+    /// The host selects a slot only when it differs from the last requested one, so a lost
+    /// selection needs a frame without any before asking again.
+    fn select(&mut self, slot: u8, seen: Seen, tuning: Tuning, held: &mut Held) -> bool {
+        let attempt = *self.attempt.get_or_insert(0.0);
+        if attempt > SELECT_AGAIN_MS && seen.slot.is_some_and(|now| now != slot) {
+            self.attempt = None;
+        } else {
+            held.slot = Some(slot);
         }
-        (held, turn)
+        self.elapsed >= 93.0 / tuning.speed
+            && (seen.slot.is_none_or(|now| now == slot) || self.elapsed > PATIENCE_MS)
+    }
+
+    fn jump(&mut self, seen: Seen, held: &mut Held) -> bool {
+        let Some(attempt) = self.attempt else {
+            // The game drops a jump asked for in the air, and one before the sneak has begun.
+            if self.elapsed >= CLICK_MS
+                && (seen.on_ground != Some(false) || self.elapsed > PATIENCE_MS)
+            {
+                self.attempt = Some(0.0);
+                self.ground = seen.feet;
+                held.jump = true;
+            }
+            return false;
+        };
+        let (Some(ground), Some(feet)) = (self.ground, seen.feet) else {
+            // Without heights, keep the timing of an ordinary jump.
+            held.jump = attempt < 150.0;
+            return attempt >= 210.0;
+        };
+        let rise = feet - ground;
+        self.rising |= rise > 0.1;
+        held.jump = !self.rising;
+        if !self.rising && attempt > 250.0 {
+            // Dropped: release for this frame, then ask again.
+            held.jump = false;
+            if self.elapsed > PATIENCE_MS {
+                return true;
+            }
+            self.attempt = None;
+            return false;
+        }
+        let falling = self.rising && self.last_feet.is_some_and(|last| feet < last - 0.001);
+        rise >= BLOCK_RISE || falling || attempt > PATIENCE_MS
+    }
+
+    /// Presses use until the stack shrinks, or once for items that never do. A use that was
+    /// dropped until landing goes back to its jump.
+    fn item_use(&mut self, seen: Seen, places_below: bool, held: &mut Held) -> bool {
+        let Some(attempt) = self.attempt else {
+            if self.since_attack >= USE_AFTER_ATTACK_MS {
+                self.attempt = Some(0.0);
+                self.tries += 1;
+                self.before.get_or_insert(seen);
+                held.item_use = true;
+            }
+            return false;
+        };
+        let before = self.before.unwrap_or_default();
+        let spent = match (before.count, seen.count) {
+            (Some(before), Some(now)) => now < before,
+            // The last item of a stack leaves nothing to count.
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        // Looking straight down, only a new block raises the target.
+        let placed = places_below
+            && matches!((before.target, seen.target), (Some(before), Some(now)) if now > before + 0.5);
+        held.item_use = attempt < CLICK_MS;
+        if spent {
+            // At least one frame of release separates it from the next press.
+            held.item_use = false;
+            return true;
+        }
+        if attempt < CONFIRM_MS {
+            return false;
+        }
+        if placed {
+            self.free_items = true;
+            return true;
+        }
+        if before.count.is_none() || self.free_items {
+            return true;
+        }
+        let jumped = self.step > 0 && STEPS[self.step - 1].0 == Step::Jump;
+        if jumped && seen.on_ground == Some(true) {
+            if self.jumps < JUMP_TRIES {
+                self.jumps += 1;
+                let step = self.step - 1;
+                self.go(step);
+                return false;
+            }
+            return true;
+        }
+        if !jumped && self.tries >= USE_TRIES {
+            return true;
+        }
+        if attempt >= CONFIRM_MS + RELEASE_MS {
+            self.attempt = None;
+        }
+        self.elapsed > 2.0 * PATIENCE_MS
     }
 }
 
@@ -183,133 +323,170 @@ impl Combo {
 mod tests {
     use super::*;
 
-    /// Runs one round and returns each change of input with its time, and both view turns.
-    fn round(frame_ms: f32) -> (Vec<(f32, Held)>, [f32; 2]) {
-        let mut combo = Combo::default();
-        let (mut changes, mut turns) = (vec![(0.0, NOTHING)], [0.0; 2]);
-        for frame in 0.. {
-            let last = combo.step + 1 == STEPS.len();
-            let (held, turn) = combo.frame(frame_ms, 1.0, 17.0, 253.0);
-            turns[usize::from(turn > 0.0)] += turn;
-            if changes.last().unwrap().1 != held {
-                changes.push((frame as f32 * frame_ms, held));
-            }
-            if last && combo.step == 0 {
-                return (changes, turns);
+    const TUNING: Tuning = Tuning {
+        speed: 2.0,
+        up_degrees: 17.0,
+        mining_ms: 250.0,
+    };
+
+    /// A 20 Hz game that loses inputs as the real one does.
+    #[derive(Default)]
+    struct Game {
+        time: f32,
+        ticks: u32,
+        feet: f32,
+        rise: f32,
+        slot: u8,
+        asked_slot: Option<u8>,
+        before: Held,
+        last_attack: f32,
+        counts: [u16; 3],
+        ground: f32,
+        /// Uses, jumps and selections to lose: every nth.
+        lose: Option<u32>,
+        inputs: u32,
+        attacks: u32,
+        free: bool,
+    }
+
+    impl Game {
+        fn new(lose: Option<u32>) -> Self {
+            Self {
+                counts: [500; 3],
+                last_attack: -1_000.0,
+                lose,
+                ..Self::default()
             }
         }
-        unreachable!()
+
+        fn lost(&mut self) -> bool {
+            self.inputs += 1;
+            self.lose.is_some_and(|nth| self.inputs.is_multiple_of(nth))
+        }
+
+        fn seen(&self) -> Seen {
+            Seen {
+                on_ground: Some(self.feet <= self.ground && self.rise == 0.0),
+                feet: Some(self.feet),
+                slot: Some(self.slot),
+                count: Some(self.counts[usize::from(self.slot)]),
+                target: Some(self.ground - 0.5),
+            }
+        }
+
+        fn frame(&mut self, millis: f32, held: Held) {
+            if held.slot != self.asked_slot {
+                self.asked_slot = held.slot;
+                if let Some(slot) = held.slot
+                    && !self.lost()
+                {
+                    self.slot = slot;
+                }
+            }
+            if held.attack && !self.before.attack {
+                self.last_attack = self.time;
+                self.attacks += 1;
+            }
+            if held.item_use && !self.before.item_use && !self.lost() {
+                let above = self.feet - self.ground >= 1.0;
+                let below = self.slot == 0;
+                if self.time - self.last_attack > 200.0 && (above || self.slot == 2) {
+                    if !self.free {
+                        self.counts[usize::from(self.slot)] -= 1;
+                    }
+                    self.ground += if below { 1.0 } else { 0.0 };
+                }
+            }
+            self.before = held;
+            self.time += millis;
+            while self.ticks as f32 * 50.0 < self.time {
+                self.ticks += 1;
+                let grounded = self.feet <= self.ground && self.rise == 0.0;
+                if grounded && held.jump && !self.lost() {
+                    self.rise = 0.42;
+                }
+                if self.rise != 0.0 || self.feet > self.ground {
+                    self.feet += self.rise;
+                    self.rise = (self.rise - 0.08) * 0.98;
+                    if self.feet <= self.ground {
+                        (self.feet, self.rise) = (self.ground, 0.0);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Plays whole rounds and returns the game with the time one took.
+    fn play(mut game: Game, rounds: u16, frame_ms: f32) -> (Game, f32) {
+        let mut combo = Combo::default();
+        for _ in 0..rounds {
+            loop {
+                let last = combo.step + 1 == STEPS.len();
+                let (held, turn) = combo.frame(frame_ms, game.seen(), TUNING);
+                assert!(turn.abs() <= MAX_TURN);
+                game.frame(frame_ms, held);
+                if last && combo.step == 0 {
+                    break;
+                }
+                assert!(game.time < 6_000.0 * f32::from(rounds), "stuck");
+            }
+        }
+        let round = game.time / f32::from(rounds);
+        (game, round)
     }
 
     #[test]
-    fn a_round_sends_the_macro_inputs_in_order_at_any_frame_rate() {
-        let expected = [
-            NOTHING,
-            slot(0),
-            SNEAK,
-            Held {
-                jump: true,
-                ..SNEAK
-            },
-            SNEAK,
-            Held {
-                item_use: true,
-                ..SNEAK
-            },
-            SNEAK,
-            NOTHING,
-            ATTACK,
-            NOTHING,
-            slot(2),
-            USE,
-            NOTHING,
-            slot(1),
-            ATTACK,
-            NOTHING,
-            JUMP,
-            NOTHING,
-            USE,
-            NOTHING,
-        ];
-        let length: f32 = (0..STEPS.len())
-            .map(|step| STEPS[step].0.max(shortest(step)))
-            .sum();
-        for frame_ms in [2.0, 1000.0 / 60.0, 1000.0 / 30.0] {
-            let (changes, turns) = round(frame_ms);
-            let inputs: Vec<_> = changes.iter().map(|change| change.1).collect();
-            assert_eq!(inputs, expected, "{frame_ms} ms frames");
-            assert!((turns[0] + PI).abs() < 1e-3, "looks fully down");
-            assert!((turns[1] - 17f32.to_radians()).abs() < 1e-3);
-            let end = changes.last().unwrap().0;
-            assert!(
-                (end - (length - 220.0)).abs() < 100.0 + 5.0 * frame_ms,
-                "{end} of {length}"
-            );
+    fn every_use_happens_once_a_round_even_when_the_game_loses_inputs() {
+        for frame_ms in [2.0, 7.0, 1000.0 / 60.0, 1000.0 / 30.0] {
+            for lose in [None, Some(5), Some(4), Some(3)] {
+                let (game, round) = play(Game::new(lose), 40, frame_ms);
+                assert_eq!(game.counts, [460; 3], "lose {lose:?} at {frame_ms} ms");
+                assert_eq!(game.attacks, 80);
+                assert!(lose.is_some() || round < 2_700.0, "{round} ms a round");
+            }
         }
     }
 
     #[test]
-    fn a_long_stutter_does_not_skip_inputs() {
-        let mut combo = Combo::default();
-        combo.frame(5_000.0, 1.0, 17.0, 253.0);
-        assert_eq!(combo.step, 0, "the turn is not finished yet");
-        while combo.step == 0 {
-            assert!(combo.frame(5.0, 2.0, 17.0, 253.0).1.abs() <= MAX_TURN);
+    fn free_items_are_not_used_again() {
+        let mut game = Game::new(None);
+        game.free = true;
+        let (game, _) = play(game, 10, 5.0);
+        assert_eq!(game.counts, [500; 3]);
+        assert_eq!(game.ground, 10.0);
+        // Three selections, two jumps and three uses a round, none repeated.
+        assert_eq!(game.inputs, 80);
+    }
+
+    #[test]
+    fn nothing_known_about_the_game_still_plays_the_combo() {
+        let (mut combo, mut uses, mut before) = (Combo::default(), 0, false);
+        for _ in 0..2_000 {
+            let (held, _) = combo.frame(5.0, Seen::default(), TUNING);
+            uses += u32::from(held.item_use && !before);
+            before = held.item_use;
         }
-        combo.frame(5_000.0, 1.0, 17.0, 253.0);
-        assert_eq!(combo.step, 2);
-        assert_eq!(combo.frame(5.0, 2.0, 17.0, 253.0).0, slot(0));
+        assert!((9..=15).contains(&uses), "{uses} uses in 10 s");
     }
 
     #[test]
     fn mining_lasts_the_chosen_time() {
         for mining_ms in [50.0, 250.0, 1_500.0] {
             let mut combo = Combo {
-                step: MINING,
+                step: STEPS.iter().position(|step| step.0 == Step::Mine).unwrap(),
                 ..Combo::default()
             };
-            let mut elapsed = 0.0;
-            while combo.step == MINING {
-                assert_eq!(combo.frame(5.0, 2.0, 17.0, mining_ms).0, ATTACK);
+            let (mining, mut elapsed) = (combo.step, 0.0);
+            let tuning = Tuning {
+                mining_ms,
+                ..TUNING
+            };
+            while combo.step == mining {
+                assert!(combo.frame(5.0, Seen::default(), tuning).0.attack);
                 elapsed += 5.0;
             }
             assert_eq!(elapsed, mining_ms);
-            assert!(!combo.frame(5.0, 2.0, 17.0, mining_ms).0.attack);
-        }
-    }
-
-    #[test]
-    fn full_speed_leaves_the_game_time_for_jumps_and_uses() {
-        for (speed, frame_ms) in [(1.5, 2.0), (2.0, 2.0), (2.0, 1000.0 / 30.0)] {
-            let mut combo = Combo::default();
-            let mut presses: Vec<(f32, &str)> = Vec::new();
-            let (mut before, mut elapsed, mut rounds) = (NOTHING, 0.0, 0);
-            while rounds < 2 {
-                let last = combo.step + 1 == STEPS.len();
-                let (held, _) = combo.frame(frame_ms, speed, 17.0, 250.0);
-                for (is, was, name) in [
-                    (held.jump, before.jump, "jump"),
-                    (held.attack, before.attack, "attack"),
-                    (held.item_use, before.item_use, "use"),
-                ] {
-                    if is && !was {
-                        presses.push((elapsed, name));
-                    }
-                }
-                before = held;
-                elapsed += frame_ms;
-                rounds += u32::from(last && combo.step == 0);
-            }
-            let names: Vec<_> = presses.iter().map(|press| press.1).collect();
-            let round = ["jump", "use", "attack", "use", "attack", "jump", "use"];
-            assert_eq!(names, [round, round].concat());
-            let gap = |from: usize, to: usize| presses[to].0 - presses[from].0;
-            // A frame, and float rounding, may shift either press.
-            let frame_ms = frame_ms + 0.1;
-            assert!(gap(0, 1) >= 260.0 - frame_ms, "places above the block");
-            assert!(gap(5, 6) >= 260.0 - frame_ms, "uses above the block");
-            assert!(gap(2, 3) > 200.0, "uses after the attack hold-off");
-            assert!(gap(5, 7) >= 640.0 - frame_ms, "lands before jumping");
+            assert!(!combo.frame(5.0, Seen::default(), tuning).0.attack);
         }
     }
 }

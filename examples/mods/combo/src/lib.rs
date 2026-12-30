@@ -8,9 +8,9 @@ mod sequence;
 
 use mod_api::bindings::{
     Guest,
-    cinnabar::extension::{automation, gameplay, hud, input, settings},
+    cinnabar::extension::{automation, gameplay, hud, input, player_state, settings},
 };
-use sequence::Combo;
+use sequence::{Combo, Seen, Tuning};
 use std::cell::RefCell;
 
 const SETUP_KEY: &str = "F7";
@@ -191,9 +191,12 @@ impl State {
         let Some(combo) = &mut self.combo else { return };
         let (held, turn) = combo.frame(
             seconds * 1_000.0,
-            self.options.speed / 100.0,
-            self.options.up,
-            self.options.mining,
+            look(combo.counts_items()),
+            Tuning {
+                speed: self.options.speed / 100.0,
+                up_degrees: self.options.up,
+                mining_ms: self.options.mining,
+            },
         );
         let sent = automation::set_held_input(Some(automation::HeldInput {
             attack: held.attack,
@@ -221,6 +224,38 @@ impl State {
             let _ = hud::set_label(&format!("Combo : permission manquante ({error})"));
         }
     }
+}
+
+/// Reads what the game did with the last inputs. Anything it cannot tell stays unknown.
+fn look(count: bool) -> Seen {
+    let slot = player_state::read_selected_slot()
+        .ok()
+        .flatten()
+        .map(|selected| selected.slot);
+    Seen {
+        on_ground: gameplay::read_movement()
+            .ok()
+            .flatten()
+            .map(|motion| motion.on_ground),
+        feet: player_state::read_world()
+            .ok()
+            .flatten()
+            .map(|world| world.position.1),
+        slot,
+        count: slot.filter(|_| count).and_then(held_count),
+        target: gameplay::read_block_target()
+            .ok()
+            .flatten()
+            .map(|block| block.y),
+    }
+}
+
+/// The size of the held stack when a use should shrink it. A tool or a single item such as a
+/// bucket may stay, so its use is not checked.
+fn held_count(slot: u8) -> Option<u16> {
+    let equipment = player_state::read_equipment().ok().flatten()?;
+    let item = equipment.inventory.get(usize::from(slot))?.item.as_ref()?;
+    (item.max_durability.is_none() && (item.block || item.count > 1)).then_some(item.count)
 }
 
 thread_local! { static STATE: RefCell<State> = RefCell::default(); }
