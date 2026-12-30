@@ -7,14 +7,6 @@ const MAX_CARRY_MS: f32 = 50.0;
 /// The host's bound on one frame's camera turn.
 const MAX_TURN: f32 = mod_api::MAX_CAMERA_DELTA_RADIANS;
 
-/// Longest the mining step waits for its block to break.
-const MAX_MINING_MS: f32 = 4_000.0;
-/// How long the mining step lasts when the mod may not see its block.
-const BLIND_MINING_MS: f32 = 600.0;
-
-/// The center of the block under the crosshair, or none when it is on no block.
-pub type Block = Option<[f32; 3]>;
-
 /// How the view turns over a step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Look {
@@ -110,7 +102,7 @@ const STEPS: [(f32, Held, Look); 23] = [
     (220.0, NOTHING, Look::Still),
 ];
 
-/// The step that holds attack until the block it started on is gone.
+/// The step that mines for the player's chosen time instead of its own.
 const MINING: usize = 15;
 
 /// A running combo, which repeats until dropped.
@@ -119,39 +111,19 @@ pub struct Combo {
     step: usize,
     elapsed: f32,
     turned: f32,
-    /// The block the mining step started on.
-    mined: Option<Block>,
 }
 
 impl Combo {
-    /// Whether this frame's crosshair block matters.
-    pub fn mining(&self) -> bool {
-        self.step == MINING
-    }
-
-    /// The current step's length, given the crosshair block or that it cannot be read. Mining
-    /// lasts until its block breaks, within [`MAX_MINING_MS`].
-    fn length(&mut self, block: Result<Block, ()>) -> f32 {
-        let length = STEPS[self.step].0;
-        if !self.mining() {
-            return length;
-        }
-        let Ok(block) = block else {
-            return BLIND_MINING_MS;
-        };
-        let start = *self.mined.get_or_insert(block);
-        if start.is_some() && start == block {
-            MAX_MINING_MS
+    /// Advances by one frame and returns its inputs and its upward view turn in radians. Every
+    /// step lasts at least one frame, and a turn is always finished before the next step. The
+    /// mining step lasts `mining_ms`, whether or not its block broke.
+    pub fn frame(&mut self, millis: f32, up_degrees: f32, mining_ms: f32) -> (Held, f32) {
+        let (length, held, look) = STEPS[self.step];
+        let length = if self.step == MINING {
+            mining_ms
         } else {
             length
-        }
-    }
-
-    /// Advances by one frame and returns its inputs and its upward view turn in radians. Every
-    /// step lasts at least one frame, and a turn is always finished before the next step.
-    pub fn frame(&mut self, millis: f32, up_degrees: f32, block: Result<Block, ()>) -> (Held, f32) {
-        let (_, held, look) = STEPS[self.step];
-        let length = self.length(block);
+        };
         self.elapsed += millis;
         let total = match look {
             Look::Still => 0.0,
@@ -166,7 +138,6 @@ impl Combo {
                 step: (self.step + 1) % STEPS.len(),
                 elapsed: (self.elapsed - length).min(MAX_CARRY_MS),
                 turned: 0.0,
-                mined: None,
             };
         }
         (held, turn)
@@ -183,7 +154,7 @@ mod tests {
         let (mut changes, mut turns) = (vec![(0.0, NOTHING)], [0.0; 2]);
         for frame in 0.. {
             let last = combo.step + 1 == STEPS.len();
-            let (held, turn) = combo.frame(frame_ms, 17.0, Ok(None));
+            let (held, turn) = combo.frame(frame_ms, 17.0, 253.0);
             turns[usize::from(turn > 0.0)] += turn;
             if changes.last().unwrap().1 != held {
                 changes.push((frame as f32 * frame_ms, held));
@@ -240,39 +211,30 @@ mod tests {
     #[test]
     fn a_long_stutter_does_not_skip_inputs() {
         let mut combo = Combo::default();
-        combo.frame(5_000.0, 17.0, Ok(None));
+        combo.frame(5_000.0, 17.0, 253.0);
         assert_eq!(combo.step, 0, "the turn is not finished yet");
         while combo.step == 0 {
-            assert!(combo.frame(5.0, 17.0, Ok(None)).1.abs() <= MAX_TURN);
+            assert!(combo.frame(5.0, 17.0, 253.0).1.abs() <= MAX_TURN);
         }
-        combo.frame(5_000.0, 17.0, Ok(None));
+        combo.frame(5_000.0, 17.0, 253.0);
         assert_eq!(combo.step, 2);
-        assert_eq!(combo.frame(5.0, 17.0, Ok(None)).0, slot(0));
-    }
-
-    /// Milliseconds attack stays held when the block breaks after `breaks`.
-    fn mined_for(breaks: f32, block: impl Fn(bool) -> Result<Block, ()>) -> f32 {
-        let mut combo = Combo {
-            step: MINING,
-            ..Combo::default()
-        };
-        let mut elapsed = 0.0;
-        while combo.mining() {
-            let (held, _) = combo.frame(5.0, 17.0, block(elapsed >= breaks));
-            assert_eq!(held, ATTACK);
-            elapsed += 5.0;
-        }
-        elapsed
+        assert_eq!(combo.frame(5.0, 17.0, 253.0).0, slot(0));
     }
 
     #[test]
-    fn mining_holds_attack_until_the_block_breaks() {
-        let below = |broken| Ok(Some([0.5, if broken { 62.5 } else { 63.5 }, 0.5]));
-        assert_eq!(mined_for(1_500.0, below), 1_505.0);
-        // A quick break still keeps the macro's own hold.
-        assert_eq!(mined_for(50.0, below), 255.0);
-        assert_eq!(mined_for(1_500.0, |_| Ok(None)), 255.0);
-        assert_eq!(mined_for(f32::MAX, below), MAX_MINING_MS);
-        assert_eq!(mined_for(1_500.0, |_| Err(())), BLIND_MINING_MS);
+    fn mining_lasts_the_chosen_time() {
+        for mining_ms in [50.0, 250.0, 1_500.0] {
+            let mut combo = Combo {
+                step: MINING,
+                ..Combo::default()
+            };
+            let mut elapsed = 0.0;
+            while combo.step == MINING {
+                assert_eq!(combo.frame(5.0, 17.0, mining_ms).0, ATTACK);
+                elapsed += 5.0;
+            }
+            assert_eq!(elapsed, mining_ms);
+            assert!(!combo.frame(5.0, 17.0, mining_ms).0.attack);
+        }
     }
 }

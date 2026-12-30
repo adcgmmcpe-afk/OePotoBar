@@ -1,7 +1,8 @@
 //! A looping combo macro that one configurable key starts and stops.
 //!
 //! F7 opens the setup: the next key pressed becomes the combo key, the up and down arrows set how
-//! far the view comes back up, and the left and right arrows set the speed.
+//! far the view comes back up, and the left and right arrows set the speed. Enter switches the up
+//! and down arrows to how long the combo mines.
 
 mod sequence;
 
@@ -13,6 +14,8 @@ use sequence::Combo;
 use std::cell::RefCell;
 
 const SETUP_KEY: &str = "F7";
+/// Switches what the up and down arrows set.
+const SWITCH_KEY: &str = "Enter";
 const ARROWS: [&str; 4] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 /// Keys the combo itself or the pause menu needs.
 const REFUSED_KEYS: [&str; 3] = ["MouseLeft", "MouseRight", "Escape"];
@@ -27,15 +30,18 @@ struct Options {
     up: f32,
     /// Percent of the macro's own speed.
     speed: f32,
+    /// Milliseconds the mining click is held, whatever the speed.
+    mining: f32,
 }
 
 impl Default for Options {
-    /// The macro's F key, and its 300 mouse counts at the sensitivity it was written for.
+    /// The macro's F key, its 300 mouse counts at the sensitivity it was written for, and its click.
     fn default() -> Self {
         Self {
             key: "KeyF".into(),
             up: 17.0,
             speed: 100.0,
+            mining: 250.0,
         }
     }
 }
@@ -57,16 +63,21 @@ impl Options {
                 .map_or(defaults.key, Into::into),
             up: number("up", defaults.up, UP_RANGE),
             speed: number("speed", defaults.speed, SPEED_RANGE),
+            mining: number("mining", defaults.mining, MINING_RANGE),
         }
     }
 
     fn to_json(&self) -> String {
-        serde_json::json!({"key": self.key, "up": self.up, "speed": self.speed}).to_string()
+        serde_json::json!({"key": self.key, "up": self.up, "speed": self.speed, "mining": self.mining})
+            .to_string()
     }
 
-    /// Applies one arrow key and reports whether it was one.
-    fn adjust(&mut self, key: &str) -> bool {
+    /// Applies one arrow key and reports whether it was one. `mining` makes up and down set the
+    /// mining time.
+    fn adjust(&mut self, key: &str, mining: bool) -> bool {
         let (value, step, [low, high]) = match key {
+            "ArrowUp" if mining => (&mut self.mining, 50.0, MINING_RANGE),
+            "ArrowDown" if mining => (&mut self.mining, -50.0, MINING_RANGE),
             "ArrowUp" => (&mut self.up, 1.0, UP_RANGE),
             "ArrowDown" => (&mut self.up, -1.0, UP_RANGE),
             "ArrowRight" => (&mut self.speed, 5.0, SPEED_RANGE),
@@ -80,10 +91,14 @@ impl Options {
 
 const UP_RANGE: [f32; 2] = [0.0, 180.0];
 const SPEED_RANGE: [f32; 2] = [50.0, 200.0];
+const MINING_RANGE: [f32; 2] = [50.0, 3_000.0];
 
 /// Whether `key` can start the combo.
 fn allowed(key: &str) -> bool {
-    !key.is_empty() && key != SETUP_KEY && !REFUSED_KEYS.contains(&key) && !ARROWS.contains(&key)
+    !key.is_empty()
+        && ![SETUP_KEY, SWITCH_KEY].contains(&key)
+        && !REFUSED_KEYS.contains(&key)
+        && !ARROWS.contains(&key)
 }
 
 /// A key name as players know it.
@@ -97,6 +112,8 @@ fn shown(key: &str) -> &str {
 struct State {
     options: Options,
     setup: bool,
+    /// Whether the setup's up and down arrows set the mining time.
+    mining: bool,
     combo: Option<Combo>,
     /// Seconds the current message still shows.
     message: f32,
@@ -109,10 +126,14 @@ impl State {
         for key in keys {
             if key == SETUP_KEY {
                 self.setup = !self.setup;
+                self.mining = false;
                 self.combo = None;
                 changed = true;
             } else if self.setup {
-                if self.options.adjust(key) {
+                if key == SWITCH_KEY {
+                    self.mining = !self.mining;
+                    changed = true;
+                } else if self.options.adjust(key, self.mining) {
                     changed = true;
                 } else if allowed(key) {
                     self.options.key.clone_from(key);
@@ -132,9 +153,15 @@ impl State {
     fn label(&self) -> String {
         let key = shown(&self.options.key);
         if self.setup {
+            let seconds = self.options.mining / 1_000.0;
+            let (vertical, other) = if self.mining {
+                (format!("casse {seconds:.2} s"), "vue")
+            } else {
+                (format!("vue {}°", self.options.up), "temps de casse")
+            };
             format!(
-                "Combo : appuie sur la touche voulue ({key}) | haut/bas : vue {}° | gauche/droite : vitesse {}% | F7 : fermer",
-                self.options.up, self.options.speed
+                "Combo : appuie sur la touche voulue ({key}) | haut/bas : {vertical} | Entrée : régler {other} | gauche/droite : vitesse {}% | F7 : fermer",
+                self.options.speed
             )
         } else if self.combo.is_some() {
             format!("Combo ON ({key} : stop)")
@@ -147,6 +174,7 @@ impl State {
     fn reserve(&self) {
         let mut keys = vec![SETUP_KEY.to_owned(), self.options.key.clone()];
         if self.setup {
+            keys.push(SWITCH_KEY.to_owned());
             keys.extend(ARROWS.map(String::from));
         }
         let _ = input::reserve_keys(&keys);
@@ -160,15 +188,13 @@ impl State {
     /// Sends the running combo's inputs for this frame. A refused input stops it.
     fn run(&mut self, seconds: f32) {
         let Some(combo) = &mut self.combo else { return };
-        let millis = seconds * 1_000.0 * self.options.speed / 100.0;
-        let block = if combo.mining() {
-            gameplay::read_block_target()
-                .map(|block| block.map(|center| [center.x, center.y, center.z]))
-                .map_err(drop)
-        } else {
-            Ok(None)
-        };
-        let (held, turn) = combo.frame(millis, self.options.up, block);
+        let speed = self.options.speed / 100.0;
+        // Blocks break in real time, so the speed must not shorten the mining click.
+        let (held, turn) = combo.frame(
+            seconds * 1_000.0 * speed,
+            self.options.up,
+            self.options.mining * speed,
+        );
         let sent = automation::set_held_input(Some(automation::HeldInput {
             attack: held.attack,
             item_use: held.item_use,
@@ -275,6 +301,9 @@ mod tests {
         assert!(!press(&mut state, "MouseLeft"));
         assert!(press(&mut state, "ArrowUp") && state.setup);
         assert_eq!(state.options.up, 18.0);
+        assert!(press(&mut state, SWITCH_KEY) && state.setup);
+        press(&mut state, "ArrowUp");
+        assert_eq!((state.options.up, state.options.mining), (18.0, 300.0));
         assert!(press(&mut state, "MouseMiddle"));
         assert!(!state.setup && state.combo.is_none());
         press(&mut state, "KeyF");
@@ -290,14 +319,18 @@ mod tests {
             assert_eq!(Options::parse(json), Options::default(), "{json}");
         }
         assert_eq!(Options::parse(r#"{"speed":9000}"#).speed, 200.0);
+        // Files saved before the mining time existed keep the player's other choices.
+        let older = Options::parse(r#"{"key":"KeyG","speed":100.0,"up":20.0}"#);
+        assert_eq!((older.up, older.mining), (20.0, 250.0));
     }
 
     #[test]
     fn labels_fit_the_host_limit() {
         const HOST_LABEL_BYTES: usize = 256;
-        for setup in [false, true] {
+        for (setup, mining) in [(false, false), (true, false), (true, true)] {
             let state = State {
                 setup,
+                mining,
                 ..State::default()
             };
             assert!(state.label().len() <= HOST_LABEL_BYTES);
