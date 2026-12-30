@@ -1,6 +1,9 @@
 //! Builds bounded catalog attachments from verified geometry, texture and animation bytes.
 use super::*;
 
+/// Largest texture side; the actor raster keeps every texel up to this size.
+const MAX_TEXTURE_SIDE: u32 = crate::STANDARD_SKIN_SIDE as u32;
+
 /// Catalog meshes keep two conventions that vanilla's add-on meshes do not share: unnormalized UVs
 /// address texels, which vanilla multiplies by the texture size, and triangle normals point the
 /// same way as quad normals, where vanilla's Y signs differ. Rewrites both to the shared mesh form.
@@ -158,14 +161,14 @@ pub(super) fn build(
         .with_guessed_format()
         .ok()?;
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(256);
-    limits.max_image_height = Some(256);
+    limits.max_image_width = Some(MAX_TEXTURE_SIDE);
+    limits.max_image_height = Some(MAX_TEXTURE_SIDE);
     limits.max_alloc = Some(4 * 1024 * 1024);
     let mut decoder = decoder;
     decoder.limits(limits);
     let image = decoder.decode().ok()?.into_rgba8();
-    if image.width() > 256
-        || image.height() > 256
+    if image.width() > MAX_TEXTURE_SIDE
+        || image.height() > MAX_TEXTURE_SIDE
         || image.width() != u32::from(model.texture_width)
         || image.height() != u32::from(model.texture_height)
     {

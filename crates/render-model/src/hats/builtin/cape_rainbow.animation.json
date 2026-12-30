@@ -1,0 +1,1 @@
+{"wind":{"axis":"x","max_degrees":40,"speed":6,"rise":5,"fall":3,"joints":{"cape":1,"rainbow":1}},"animations":{"animation.oepotobar.cape_rainbow":{"loop":true,"animation_length":4,"bones":{"rainbow":{"position":{"0.0":[0,0,0],"3.999":[0,6,0],"4.0":[0,0,0]}}}}}}
