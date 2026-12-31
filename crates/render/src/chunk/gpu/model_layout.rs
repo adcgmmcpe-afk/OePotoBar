@@ -133,8 +133,11 @@ impl TurnedFace {
     }
 }
 
+/// A face under the key it was turned for.
+type RememberedFace = Option<([u32; 2], TurnedFace)>;
+
 /// Faces met in the current section. Farms and storage rooms repeat a few thousands of times.
-struct FaceMemo(Box<[Option<([u32; 2], TurnedFace)>; FaceMemo::SLOTS]>);
+struct FaceMemo(Box<[RememberedFace; FaceMemo::SLOTS]>);
 
 impl Default for FaceMemo {
     fn default() -> Self {

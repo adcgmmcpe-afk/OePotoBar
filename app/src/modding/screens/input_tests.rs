@@ -496,6 +496,8 @@ fn transition_probe_component() -> &'static [u8] {
                     "--target-dir",
                 ])
                 .arg(&target)
+                // Debug information alone can push the probe past the package limit.
+                .env("CARGO_PROFILE_DEV_DEBUG", "0")
                 .output()
                 .unwrap();
         assert!(

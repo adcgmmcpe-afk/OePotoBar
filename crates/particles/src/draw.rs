@@ -593,62 +593,6 @@ mod tests {
         system
     }
 
-    /// Terrain debris at the vanilla admission limit, simulated and drawn as in one fast second.
-    #[test]
-    #[ignore = "benchmark"]
-    fn frame_cost_bench_block_debris() {
-        struct Ground;
-        impl ParticleWorld for Ground {
-            fn solid_boxes(&self, _: [f32; 3], _: [f32; 3], out: &mut Vec<[f32; 6]>) {
-                out.push([-100.0, -1.0, -100.0, 100.0, 0.0, 100.0]);
-            }
-            fn light(&self, _: [i32; 3]) -> (u8, u8) {
-                (0, 15)
-            }
-            fn fluid(&self, _: [i32; 3]) -> crate::world::Fluid {
-                crate::world::Fluid::None
-            }
-        }
-        const DEBRIS: &str = r#"{"particle_effect":{"description":{"identifier":"t:debris","basic_render_parameters":{"material":"particles_alpha","texture":"atlas.terrain"}},
-          "components":{"minecraft:emitter_lifetime_once":{"active_time":1},
-            "minecraft:emitter_rate_instant":{"num_particles":512},
-            "minecraft:emitter_shape_sphere":{"radius":0.5,"direction":"outwards"},
-            "minecraft:particle_initial_speed":"Math.random(1,3)",
-            "minecraft:particle_lifetime_expression":{"max_lifetime":5},
-            "minecraft:particle_motion_dynamic":{"linear_acceleration":[0,-10,0],"linear_drag_coefficient":"variable.particle_random_1"},
-            "minecraft:particle_motion_collision":{"collision_radius":0.1,"collision_drag":4,"coefficient_of_restitution":0.2},
-            "minecraft:particle_appearance_billboard":{"size":["0.05+variable.particle_random_2*0.05","0.05"],"facing_camera_mode":"lookat_xyz","uv":{"uv":["variable.particle_random_3",0],"uv_size":[0.25,0.25]}},
-            "minecraft:particle_appearance_tinting":{"color":["variable.particle_random_1",1,1,1]}}}}"#;
-        let mut system = ParticleSystem::default();
-        assert!(system.register_effect(DEBRIS.as_bytes()));
-        system.spawn(&SpawnRequest {
-            effect: "t:debris".into(),
-            position: [0.0, 2.0, -6.0],
-            ..SpawnRequest::default()
-        });
-        system.tick(0.01, &Ground);
-        let live = system.live_particles();
-        let (mut tick, mut draw) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
-        let frames = 300;
-        for _ in 0..frames {
-            let start = std::time::Instant::now();
-            system.tick(1.0 / 300.0, &Ground);
-            tick += start.elapsed();
-            let start = std::time::Instant::now();
-            std::hint::black_box(system.build_draw_reusing_with_visibility(
-                &view(),
-                &Ground,
-                |_, _| false,
-            ));
-            draw += start.elapsed();
-        }
-        eprintln!(
-            "FRAME_COST block_debris: particles={live} tick={:.3}ms draw={:.3}ms",
-            tick.as_secs_f64() * 1e3 / f64::from(frames),
-            draw.as_secs_f64() * 1e3 / f64::from(frames),
-        );
-    }
-
     #[test]
     fn instance_carries_size_uv_and_tint() {
         let mut system = system_with_particle(-5.0);

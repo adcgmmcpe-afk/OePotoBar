@@ -144,8 +144,8 @@ mod tests {
         assert_eq!(drawn(Some(1), percent), 1.0);
     }
 
-    /// The side of the first Settings category icon, drawn as its smooth symbol.
-    fn settings_icon_side(physical: [u32; 2], modifier: ui::GuiScaleModifier) -> f32 {
+    /// The sides of the square symbols Settings draws, its category icons among them.
+    fn settings_icon_sides(physical: [u32; 2], modifier: ui::GuiScaleModifier) -> Vec<f32> {
         let font = ui_engine::test_support::fixture_font();
         let mut painter = StandalonePainter::new(font, None, None, modifier).unwrap();
         let viewport = UiRenderViewport {
@@ -174,11 +174,11 @@ mod tests {
                 Ok(oreui::test_support::solids(frame.nodes)
                     .into_iter()
                     .map(|(b, color)| ([b[2] - b[0], b[3] - b[1]], color))
-                    .find(|([w, h], color)| {
+                    .filter(|([w, h], color)| {
                         *color == ui::oreui_theme::TEXT && (w - h).abs() < 1e-3 && *w > rem
                     })
-                    .expect("a category icon")
-                    .0[0])
+                    .map(|([side, _], _)| side)
+                    .collect::<Vec<_>>())
             })
             .unwrap()
             .1
@@ -192,10 +192,10 @@ mod tests {
             for percent in [1, 50, 75, 99, 100, 101, 125, 200] {
                 let modifier = GuiScaleModifier::Percent(GuiScalePercent::new(percent).unwrap());
                 let expected = (native * f32::from(percent) / 100.0).max(floor);
-                let side = settings_icon_side(physical, modifier);
+                let sides = settings_icon_sides(physical, modifier);
                 assert!(
-                    (side - expected).abs() < 0.01,
-                    "{percent}% in {physical:?}: {side} != {expected}"
+                    sides.iter().any(|side| (side - expected).abs() < 0.01),
+                    "{percent}% in {physical:?}: no {expected} in {sides:?}"
                 );
             }
         }

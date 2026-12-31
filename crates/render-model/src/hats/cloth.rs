@@ -336,7 +336,7 @@ impl Collider {
             min: Vec3::from_array(min) / 16.0 - Vec3::splat(margin),
             max: Vec3::from_array(max) / 16.0 + Vec3::splat(margin),
             back_only,
-            keeps_gap: keeps_gap(&name),
+            keeps_gap: keeps_gap(name),
         })
     }
 

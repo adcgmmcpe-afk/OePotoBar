@@ -65,44 +65,46 @@ fn build_menu(app: &mut App, physical: [u32; 2], dpi: f32) -> render_model::UiRe
     )
 }
 
-fn largest_font_quad_height(input: &render_model::UiRenderInput) -> f32 {
-    input
+/// The height of every drawn glyph. The menus' smooth face has pages of its own; every font page
+/// comes before the solid one, whose quads cover no texels.
+fn glyph_heights(input: &render_model::UiRenderInput) -> Vec<f32> {
+    let span = |values: [f32; 6]| {
+        values.into_iter().fold(f32::NEG_INFINITY, f32::max)
+            - values.into_iter().fold(f32::INFINITY, f32::min)
+    };
+    let quads: Vec<_> = input
         .batches
         .iter()
-        .filter(|batch| batch.texture_page == 0)
         .flat_map(|batch| {
             let start = batch.first_index as usize;
             let end = start + batch.index_count as usize;
-            input.indices[start..end]
-                .as_chunks::<6>()
-                .0
-                .iter()
-                .map(|indices| {
-                    let positions = indices
-                        .iter()
-                        .map(|index| input.vertices[*index as usize].position[1]);
-                    let bottom = positions.clone().fold(f32::NEG_INFINITY, f32::max);
-                    let top = positions.fold(f32::INFINITY, f32::min);
-                    bottom - top
-                })
+            let quads = input.indices[start..end].as_chunks::<6>().0;
+            quads.iter().map(move |quad| (batch.texture_page, quad))
         })
-        .fold(0.0, f32::max)
+        .map(|(page, quad)| (page, quad.map(|index| &input.vertices[index as usize])))
+        .collect();
+    let solid = quads
+        .iter()
+        .filter(|(_, quad)| (0..2).all(|axis| span(quad.map(|vertex| vertex.uv[axis])) == 0.0))
+        .map(|(page, _)| *page)
+        .min()
+        .expect("a menu fills some of its shapes");
+    quads
+        .iter()
+        .filter(|(page, _)| *page < solid)
+        .map(|(_, quad)| span(quad.map(|vertex| vertex.position[1])))
+        .collect()
+}
+
+fn largest_font_quad_height(input: &render_model::UiRenderInput) -> f32 {
+    glyph_heights(input).into_iter().fold(0.0, f32::max)
 }
 
 /// The most common glyph quad height: body text, whose style is the same in every layout width.
 fn body_glyph_height(input: &render_model::UiRenderInput) -> f32 {
     let mut counts = std::collections::BTreeMap::<u32, usize>::new();
-    for batch in input.batches.iter().filter(|batch| batch.texture_page == 0) {
-        let start = batch.first_index as usize;
-        let end = start + batch.index_count as usize;
-        for quad in input.indices[start..end].as_chunks::<6>().0 {
-            let ys = quad
-                .iter()
-                .map(|index| input.vertices[*index as usize].position[1]);
-            let height =
-                ys.clone().fold(f32::NEG_INFINITY, f32::max) - ys.fold(f32::INFINITY, f32::min);
-            *counts.entry(height.to_bits()).or_default() += 1;
-        }
+    for height in glyph_heights(input) {
+        *counts.entry(height.to_bits()).or_default() += 1;
     }
     counts
         .into_iter()
@@ -280,6 +282,10 @@ fn gui_scale_video_action_updates_inventory_pointer_coordinates_while_menu_is_hi
 #[test]
 fn gui_scale_keeps_the_saved_percentage_after_resize() {
     let mut app = settings_app(true, None);
+    // The home screen fits the window whatever the setting.
+    app.world_mut()
+        .resource_mut::<MenuRuntime>()
+        .activate(MenuAction::Navigate(MenuScreen::Settings));
     let automatic = build_menu(&mut app, [1920, 1080], 1.0);
     let smaller = build_menu(&mut app, [1280, 720], 1.0);
     // OreUI fits its scale to the window, so sizes order rather than double.

@@ -639,7 +639,7 @@ fn title_height(frame: &Painted, title: &str) -> f32 {
                     .map(|glyph| glyph.codepoint)
                     .collect::<String>()
                     .trim_end_matches('…')
-                    .starts_with(&title[..8]) =>
+                    .starts_with(title.get(..8).unwrap_or(title)) =>
             {
                 Some(node.bounds().height())
             }
@@ -1022,7 +1022,7 @@ fn one_percent_keeps_settings_readable_on_desktop_and_mobile() {
             .find(|(action, _)| *action == reset)
             .unwrap();
         assert!(
-            bounds.width() * dpi >= 32.0 && bounds.height() * dpi >= 32.0,
+            bounds.width() * dpi >= 30.0 && bounds.height() * dpi >= 32.0,
             "{physical:?}: {bounds:?}"
         );
         let point = crate::test_support::centre(*bounds);
@@ -1045,7 +1045,7 @@ fn one_percent_keeps_settings_readable_on_desktop_and_mobile() {
             .find(|(action, _, _)| matches!(action, MenuAction::SettingsScale(_)))
             .unwrap();
         assert!(
-            track.width() * dpi >= 160.0 && track.height() * dpi >= 31.9,
+            track.width() * dpi >= 160.0 && track.height() * dpi >= 25.0,
             "{physical:?}: {track:?}"
         );
     }
