@@ -18,6 +18,20 @@ const fn platform_recommended_distance(recommended: u8, android: bool) -> u8 {
     }
 }
 
+/// Caps the first-launch recommendation on processors with few threads. A large graphics card asks
+/// for thousands of chunk columns that such a processor cannot light, mesh and submit in time.
+/// Players can still raise the slider.
+const fn processor_recommended_distance(recommended: u8, logical_processors: usize) -> u8 {
+    let cap = match logical_processors {
+        0 => return recommended,
+        1..=4 => 8,
+        5..=8 => 12,
+        9..=12 => 20,
+        _ => return recommended,
+    };
+    if recommended > cap { cap } else { recommended }
+}
+
 /// Installed RAM and dedicated graphics memory, in bytes rather than current free memory.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RenderDistanceDevice {
@@ -25,6 +39,8 @@ pub struct RenderDistanceDevice {
     pub dedicated_graphics_memory_bytes: u64,
     /// Platform type 2 can use the whole graphics-memory estimate; desktop uses half.
     pub use_full_graphics_memory: bool,
+    /// Logical processors, 0 when unknown.
+    pub logical_processors: usize,
 }
 
 /// The ordinary device levels and their recommended first-launch selection.
@@ -82,7 +98,10 @@ impl RenderDistanceDevice {
         let recommended = (MIN_RENDER_DISTANCE_CHUNKS + (limit - MIN_RENDER_DISTANCE_CHUNKS) / 2)
             .min(native_maximum);
         RenderDistanceDefaults {
-            recommended: platform_recommended_distance(recommended, android),
+            recommended: processor_recommended_distance(
+                platform_recommended_distance(recommended, android),
+                self.logical_processors,
+            ),
             native_maximum,
         }
     }
@@ -108,6 +127,7 @@ mod tests {
                 physical_memory_bytes: ram_gib << 30,
                 dedicated_graphics_memory_bytes: gpu_mib << 20,
                 use_full_graphics_memory: full,
+                logical_processors: 0,
             }
             .defaults_for_platform(false);
             assert_eq!((defaults.recommended, defaults.native_maximum), expected);
@@ -129,6 +149,7 @@ mod tests {
             physical_memory_bytes: 16 << 30,
             dedicated_graphics_memory_bytes: SHARED_MEMORY_THRESHOLD_BYTES - 1,
             use_full_graphics_memory: false,
+            logical_processors: 0,
         };
         assert_eq!(device.defaults_for_platform(false).recommended, 10);
         assert_eq!(
@@ -153,6 +174,39 @@ mod tests {
             RenderDistanceDevice::default().defaults(),
             RenderDistanceDefaults::default()
         );
+    }
+
+    /// A quad-core laptop with a GTX 1650 would otherwise start at 35 chunks.
+    #[test]
+    fn few_processor_threads_cap_the_recommendation_but_not_the_levels() {
+        let device = RenderDistanceDevice {
+            physical_memory_bytes: 16 << 30,
+            dedicated_graphics_memory_bytes: 4 << 30,
+            ..RenderDistanceDevice::default()
+        };
+        for (logical_processors, recommended) in [
+            (0, 35),
+            (2, 8),
+            (4, 8),
+            (6, 12),
+            (8, 12),
+            (12, 20),
+            (16, 35),
+        ] {
+            let defaults = RenderDistanceDevice {
+                logical_processors,
+                ..device
+            }
+            .defaults_for_platform(false);
+            assert_eq!(defaults.recommended, recommended, "{logical_processors}");
+            assert_eq!(defaults.native_maximum, 77);
+        }
+        let shared = RenderDistanceDevice {
+            dedicated_graphics_memory_bytes: 0,
+            logical_processors: 8,
+            ..device
+        };
+        assert_eq!(shared.defaults_for_platform(false).recommended, 10);
     }
 
     #[test]

@@ -54,6 +54,7 @@ mod tests {
             physical_memory_bytes: ram_gib << 30,
             dedicated_graphics_memory_bytes: gpu_gib << 30,
             use_full_graphics_memory: false,
+            logical_processors: 0,
         }
     }
 

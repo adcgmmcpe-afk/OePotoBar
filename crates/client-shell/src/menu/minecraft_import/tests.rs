@@ -158,6 +158,7 @@ fn import_requests_preserve_unset_distance_and_uncapped_msaa_preferences() {
         physical_memory_bytes: 8 << 30,
         dedicated_graphics_memory_bytes: 4 << 30,
         use_full_graphics_memory: false,
+        logical_processors: 0,
     };
     menu.sync_render_distance_device(device);
     menu.sync_anti_aliasing_support(ui::AntiAliasingSupport::from_counts([1, 4]));
@@ -267,6 +268,7 @@ fn restored_untouched_render_distance_uses_the_current_device_recommendation() {
         physical_memory_bytes: 8 << 30,
         dedicated_graphics_memory_bytes: 4 << 30,
         use_full_graphics_memory: false,
+        logical_processors: 0,
     };
     menu.sync_render_distance_device(old_device);
     let backup = saved_state(&menu.preferences.settings_options);
@@ -333,6 +335,7 @@ fn published_explicit_render_distance_keeps_its_choice_and_device_defaults() {
         physical_memory_bytes: 16 << 30,
         dedicated_graphics_memory_bytes: 4 << 30,
         use_full_graphics_memory: false,
+        logical_processors: 0,
     };
     for distance in [
         4,

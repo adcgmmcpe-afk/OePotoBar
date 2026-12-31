@@ -39,6 +39,7 @@ pub fn initialize_render_distance(
         physical_memory_bytes: launcher_host::memory::physical_bytes(),
         dedicated_graphics_memory_bytes: graphics_bytes.unwrap_or(0),
         use_full_graphics_memory: false,
+        logical_processors: chunk_pipeline::logical_cores(),
     };
     commands.insert_resource(GraphicsMemory {
         physical_bytes: memory.physical_memory_bytes,
@@ -342,6 +343,7 @@ mod tier_tests {
                 physical_memory_bytes: ram << 30,
                 dedicated_graphics_memory_bytes: vram << 30,
                 use_full_graphics_memory: false,
+                logical_processors: 0,
             };
             let device = format!("{name}, {ram} GiB");
             assert_eq!(
@@ -403,6 +405,7 @@ mod tests {
             physical_memory_bytes: 16 << 30,
             dedicated_graphics_memory_bytes,
             use_full_graphics_memory: false,
+            logical_processors: 0,
         }
         .defaults()
         .recommended
