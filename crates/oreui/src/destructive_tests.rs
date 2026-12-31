@@ -5,6 +5,24 @@ use {
     launcher::menu::{MenuAction, MenuScreen, MenuView},
 };
 
+/// Finds the rendered label contained by an action's hit area.
+pub(super) fn label(nodes: &[ui::UiNode], bounds: UiRect) -> String {
+    nodes
+        .iter()
+        .filter_map(|node| match node.visual() {
+            ui::UiVisual::Text { layout, .. } if bounds.contains(node.bounds().min()) => Some(
+                layout
+                    .glyphs()
+                    .iter()
+                    .map(|glyph| glyph.codepoint)
+                    .collect::<String>(),
+            ),
+            _ => None,
+        })
+        .collect::<String>()
+        .replace(' ', "")
+}
+
 /// The colours of the text inside `area`.
 fn text_colors(nodes: &[ui::UiNode], area: UiRect) -> Vec<[u8; 4]> {
     nodes

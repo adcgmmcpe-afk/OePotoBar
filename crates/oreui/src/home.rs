@@ -143,11 +143,12 @@ fn utilities(
     size: [f32; 2],
     u: f32,
 ) -> Result<(), PaintError> {
+    let joinable = view.social_count() > 0;
     let unread = view.feeds.home.inbox_unread > 0;
     let to = MenuAction::Navigate;
     let mods = MenuAction::Mods(launcher::mods::Action::ViewUpdates);
     let buttons = [
-        Some((Symbol::Players, to(MenuScreen::Friends), false)),
+        Some((Symbol::Players, to(MenuScreen::Friends), joinable)),
         Some((Symbol::Mail, to(MenuScreen::Inbox), unread)),
         Some((Symbol::Grid, mods, false)),
         Some((Symbol::Gear, to(MenuScreen::Settings), false)),

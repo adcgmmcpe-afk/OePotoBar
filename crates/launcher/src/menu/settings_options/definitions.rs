@@ -465,7 +465,7 @@ macro_rules! settings {
 
 settings! {
     MacroModifier => "macro_modifier", dropdown("Macro Modifier", super::macro_modifier::MacroModifier::CHOICES, super::macro_modifier::MacroModifier::Alt as i32),
-        [(SettingPanel::Keyboard, 5)], None, None;
+        [(SettingPanel::Keyboard, 7)], None, None;
     OePotoBarChatPosition => "oepotobar_chat_position", dropdown("Chat Position", super::chat::CHAT_POSITIONS, super::chat::ChatDefaults::CURRENT.top as i32),
         [(SettingPanel::Chat, 5)], None, None;
     OePotoBarChatInput => "oepotobar_chat_input", dropdown("Chat Input", super::chat::CHAT_INPUTS, super::chat::ChatDefaults::CURRENT.bedrock_input as i32),
@@ -473,7 +473,7 @@ settings! {
     ToastNotificationDuration => "toast_notification_duration", dropdown("options.notificationDuration.Toast", TOAST_DURATIONS, 0),
         [(SettingPanel::AccessibilityUi, 1)], None, None;
     ChatMessageDuration => "chat_message_duration", dropdown("options.notificationDuration.Chat", CHAT_DURATIONS, 1),
-        [(SettingPanel::Chat, 4)], None, None;
+        [(SettingPanel::Chat, 12)], None, None;
     ControllerSensitivity => "controller_sensitivity", slider("options.sensitivity", 0, 100, 50),
         [(SettingPanel::Controller, 0)], None, Some("options.controller.sensitivity.name");
     SpyglassGamepadDampening => "spyglass_gamepad_dampening", slider("options.spyglassdampen", 0, 100, 50),
@@ -570,6 +570,10 @@ settings! {
         [(SettingPanel::Keyboard, 1)], None, Some("options.spyglassdampen.name");
     KeyboardMouseInvertYAxis => "keyboard_mouse_invert_y_axis", toggle("options.invertYAxis", false),
         [(SettingPanel::Keyboard, 2)], None, Some("options.invertYAxis.name");
+    FullKeyboardGameplay => "full_keyboard_gameplay", toggle("options.fullKeyboardGameplay", false),
+        [(SettingPanel::Keyboard, 3)], None, Some("options.fullKeyboardGameplay.name");
+    SmoothRotationSpeed => "smooth_rotation_speed", slider("options.smoothRotationSpeed", 0, 100, (semantic_input::DEFAULT_KEYBOARD_SENSITIVITY * 100.0) as i32),
+        [(SettingPanel::Keyboard, 4)], None, Some("options.smoothRotationSpeed.name");
     MainVolume => "main_volume", slider("soundCategory.main", 0, 100, 100),
         [(SettingPanel::Audio, 0)], Some(AudioCategory::Master), None;
     MusicVolume => "music_volume", slider("soundCategory.music", 0, 100, 100),
@@ -634,14 +638,16 @@ settings! {
         [(SettingPanel::Chat, 8)], None, None;
     MentionsTarget => "mentions_target", dropdown("chat.settings.mentionsTarget", super::chat::MENTIONS_TARGETS, 1),
         [(SettingPanel::Chat, 9)], None, None;
-    ChatFontSize => "chat_font_size", slider("chat.settings.fontSize", 5, 20, 10),
+    ChatFontSize => "chat_font_size", slider("chat.settings.fontSize", 25, 200, 100),
         [(SettingPanel::Chat, 2)], None, None;
-    ChatLineSpacing => "chat_line_spacing", slider("chat.settings.lineSpacing", 0, 100, 0),
+    ChatMessageMaxWidth => "chat_message_max_width", slider("options.chat.width", 25, 200, 100),
         [(SettingPanel::Chat, 3)], None, None;
+    ChatLineSpacing => "chat_line_spacing", slider("chat.settings.lineSpacing", 0, 100, 0),
+        [(SettingPanel::Chat, 4)], None, None;
     AlwaysSprint => "always_sprint", toggle("Always Sprint", false),
-        [(SettingPanel::Keyboard, 3)], None, None;
+        [(SettingPanel::Keyboard, 5)], None, None;
     MouseWheelHotbarScrolling => "mouse_wheel_hotbar_scrolling", toggle("mouse_wheel_hotbar_scrolling", ui::DEFAULT_MOUSE_WHEEL_HOTBAR_SCROLLING),
-        [(SettingPanel::Keyboard, 4)], None, None;
+        [(SettingPanel::Keyboard, 6)], None, None;
     ShowExactServerPing => "show_exact_server_ping", toggle("options.showExactServerPing", false),
         [(SettingPanel::VideoHud, 7)], None, None;
     OreuiDarkMode => "oreui_dark_mode", toggle("options.oreuiDarkMode", false),

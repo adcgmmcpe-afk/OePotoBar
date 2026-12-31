@@ -168,6 +168,49 @@ fn compact_and_short_home_keep_all_actions_reachable() {
     }
 }
 
+/// The friends button is dotted for the invites and worlds its drawer offers, not the raw lists.
+#[test]
+fn social_badge_follows_only_the_drawers_invites_and_joinable_worlds() {
+    let mut view = view();
+    view.friends = ["7", "7", "", "bad", "+8", "9"]
+        .into_iter()
+        .map(|xuid| launcher::menu::MenuFriendCard {
+            gamertag: "Host".into(),
+            world_name: "World".into(),
+            members: String::new(),
+            xuid: xuid.into(),
+            max_members: 0,
+        })
+        .collect();
+    let drawn = |view: &MenuView| {
+        let (_, _, nodes) = paint(HashMap::new(), |c| {
+            draw(c, view, [1280.0, 720.0]).unwrap();
+        });
+        nodes.len()
+    };
+    let friends = std::mem::take(&mut view.friends);
+    let plain = drawn(&view);
+    let badge = |view: &MenuView| drawn(view) > plain;
+    view.friends = friends;
+    assert_eq!(view.joinable_friend_worlds().count(), 2);
+    assert!(badge(&view));
+    std::sync::Arc::make_mut(&mut view.social).invites =
+        vec![launcher::menu::social::WorldInvite {
+            id: 1,
+            gamertag: "Sender".into(),
+            xuid: String::new(),
+            expires: None,
+        }];
+    assert!(badge(&view));
+    view.friend_query = "nobody".into();
+    assert!(badge(&view), "a left-over search hides none");
+    view.auth_state = launcher::menu::auth::AuthState::Failed("Sign in again.".into());
+    let failed = drawn(&view);
+    view.friends.clear();
+    std::sync::Arc::make_mut(&mut view.social).invites.clear();
+    assert_eq!(drawn(&view), failed);
+}
+
 #[test]
 fn signed_out_home_has_a_direct_sign_in_action() {
     let mut view = view();

@@ -20,9 +20,10 @@ pub use oepotobar_api::{
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub mod contract;
 pub use contract::{
-    AuthState, Backend, ConnectStage, ConnectTarget, GameMode, LanWorld, Lifecycle, MAX_FRAME_LEN,
-    OePotoBarRelease, PackAcquisition, PackApplication, PackDownstreamOutcome, PackExperiment,
-    PackMetadata, PackOffer, Transport, WorldState,
+    AuthState, Backend, ConnectStage, ConnectTarget, FriendDestination, GameMode, LanWorld,
+    Lifecycle, MAX_FRAME_LEN, OePotoBarRelease, PackAcquisition, PackApplication,
+    PackDownstreamOutcome, PackExperiment, PackMetadata, PackOffer, Transport, WorldInvite,
+    WorldState,
 };
 #[cfg(not(target_arch = "wasm32"))]
 mod endpoint;
@@ -72,7 +73,10 @@ pub use status::{
     report_pack_application,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use worlds::{LocalTarget, LocalWorld, LocalWorldInfo, invite_to_world, set_local_world};
+pub use worlds::{
+    LocalTarget, LocalWorld, LocalWorldInfo, dismiss_world_invite, invite_to_world,
+    list_world_invites, set_local_world,
+};
 
 /// Returns the platform session endpoint used for the logical socket directory.
 #[must_use]

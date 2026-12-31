@@ -37,3 +37,5 @@ function(oepotobar_cache_budget)
     target_include_directories(mainobj PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
 endfunction()
 cmake_language(DEFER CALL oepotobar_cache_budget)
+
+include("${CMAKE_CURRENT_LIST_DIR}/compile-pool.cmake")

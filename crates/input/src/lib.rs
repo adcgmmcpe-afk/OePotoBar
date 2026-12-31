@@ -11,6 +11,7 @@ mod device;
 pub mod finalized;
 pub mod hold_overlay;
 pub mod identity;
+mod keyboard_look;
 mod ordered;
 mod router;
 
@@ -21,7 +22,8 @@ pub use action::{
 pub use axes::{clamp_movement_vector, radial_deadzone};
 pub use binding::{
     ActionBinding, AxisDirection, BindingError, ControlSettings, DEFAULT_GAMEPAD_DEADZONE,
-    DEFAULT_LOOK_SENSITIVITY, InputChord, MAX_BINDINGS, ModifierChord, MouseAxis, PhysicalControl,
+    DEFAULT_KEYBOARD_SENSITIVITY, DEFAULT_LOOK_SENSITIVITY, InputChord, MAX_BINDINGS,
+    ModifierChord, MouseAxis, PhysicalControl,
 };
 pub use desktop::{KEYBOARD_USAGES, KeyboardKey, ScrollUnit};
 pub use device::{
@@ -30,6 +32,7 @@ pub use device::{
     MAX_MOUSE_BUTTONS, MAX_TOUCH_CONTACTS, MAX_TOUCH_CONTROLS, TouchAxis, TouchContact,
     TouchControl, TouchControlKind, TouchControlLayout, TouchLayoutError,
 };
+pub use keyboard_look::KeyboardLook;
 pub use ordered::{ActionButtons, ActionEvent, DesktopEvent, DesktopEvents, OrderedActions};
 pub use router::{MAX_LOOK_DELTA_PER_FRAME, RouterError, SemanticInputRouter};
 
@@ -84,6 +87,8 @@ pub mod touch {
     /// A HUD area whose pack keeps fingers from steering or reaching the world. Its finger never
     /// enters the gameplay router's layout.
     pub const HUD_AREA: u16 = 42;
+    /// A finger on a button that follows another finger; only its drag counts, as button look.
+    pub const BUTTON_LOOK: u16 = 43;
     /// Mod-registered buttons, one per presented slot. They complete as taps in the app and
     /// never enter the gameplay router's layout.
     pub const MOD_BUTTONS: std::ops::Range<u16> = 64..80;
@@ -110,7 +115,8 @@ pub mod touch {
     pub const fn is_drag_look_button(hit_id: u16) -> bool {
         matches!(
             hit_id,
-            JUMP | SNEAK | SPRINT | ATTACK | USE | PERSPECTIVE | HOTBAR_1..=HOTBAR_NEXT
+            JUMP | SNEAK | SPRINT | ATTACK | USE | PERSPECTIVE | HOTBAR_1
+                ..=HOTBAR_NEXT | BUTTON_LOOK
         )
     }
 
@@ -123,6 +129,7 @@ pub mod touch {
 mod touch_controls;
 pub use touch_controls::{
     ACTION_BUTTON_DRAG_DEADZONE, TouchBounds, TouchControlRegion, TouchControlState,
+    TouchSprintSteering,
 };
 mod touch_interact;
 pub use touch_interact::{TouchControlMode, TouchGesture, TouchGestures};

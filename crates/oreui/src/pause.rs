@@ -48,13 +48,14 @@ pub(super) fn draw(
     canvas.plate_button(view, [left, top, right, top + ROW * u], resume, u)?;
     top += STEP * u;
     let to = MenuAction::Navigate;
+    let friends = super::friends::entry_label(view, "Amis");
     for pair in [
         [
             Button::new("Mods", Symbol::Grid, MenuAction::PauseModules),
             Button::new("Paramètres", Symbol::Gear, MenuAction::PauseSettings),
         ],
         [
-            Button::new("Amis", Symbol::Players, to(MenuScreen::Friends)),
+            Button::new(&friends, Symbol::Players, to(MenuScreen::Friends)),
             Button::new("Vestiaire", Symbol::Shirt, to(MenuScreen::DressingRoom)),
         ],
     ] {

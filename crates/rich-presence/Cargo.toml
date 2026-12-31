@@ -13,6 +13,7 @@ reads = [
 ]
 
 [dependencies]
+bridge = { path = "../bridge" }
 crossbeam-channel = "0.5"
 discord-presence = { version = "3.2", features = ["unstable_name"] }
 launcher = { path = "../launcher" }

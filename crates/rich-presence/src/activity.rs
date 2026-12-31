@@ -1,10 +1,11 @@
 //! Builds Discord activity payloads from session observations and privacy settings.
 
+use bridge::contract::GAME_VERSION;
 use discord_presence::models::Activity;
 
 use crate::{
     Destination, GRASS_BLOCK_ICON_URL, LARGE_IMAGE_URL, MAX_IMAGE_BYTES, MAX_STATE_BYTES,
-    MINECRAFT_VERSION, PresenceSettings, State, Target, join,
+    PresenceSettings, State, Target, join,
 };
 
 impl State {
@@ -62,10 +63,11 @@ impl State {
             .filter(|badge| {
                 badge.image_url.starts_with("https://") && badge.image_url.len() <= MAX_IMAGE_BYTES
             });
+        let version = GAME_VERSION.strip_prefix("1.").unwrap_or(GAME_VERSION);
         let mut activity = Activity::new()
             // Overrides the Discord application's registered name on the card.
             .name(launcher::PRODUCT_NAME)
-            .details(MINECRAFT_VERSION)
+            .details(format!("Minecraft {version}"))
             .state(state);
         if settings.show_timestamp {
             activity = activity.timestamps(|timestamps| timestamps.start(started_at));

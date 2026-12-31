@@ -3,6 +3,7 @@
 
 use launcher::menu::server_list::{ServerGroup, ServerRow};
 use launcher::menu::settings_options::{SETTINGS_OPTIONS, SettingKind};
+use launcher::menu::settings_storage::has_file_picker;
 use launcher::menu::view::{SettingsFocusAxis, SettingsFocusLandmark, SettingsFocusTarget};
 use {
     super::*,
@@ -613,8 +614,10 @@ impl MenuRuntime {
                 actions.extend([
                     MenuAction::LocalWorld(LocalWorldAction::BeginCreate),
                     MenuAction::LocalWorld(LocalWorldAction::OpenTemplates),
-                    MenuAction::LocalWorld(LocalWorldAction::Import),
                 ]);
+                if has_file_picker(self.preferences.settings_options.platform()) {
+                    actions.push(MenuAction::LocalWorld(LocalWorldAction::Import));
+                }
                 for index in 0..self.worlds.local_worlds.len() {
                     actions.extend([
                         MenuAction::PlayLocalWorld(index),
@@ -844,19 +847,12 @@ impl MenuRuntime {
                 actions
             }
             MenuScreen::Friends => {
-                let query = self.text.friend_query.as_str().to_lowercase();
-                let mut actions = vec![
-                    MenuAction::SearchFriends,
-                    MenuAction::Navigate(MenuScreen::Home),
-                ];
-                actions.extend(
-                    self.catalog
-                        .friends
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, friend)| friend.gamertag.to_lowercase().contains(&query))
-                        .map(|(index, _)| MenuAction::PlayFriend(index)),
-                );
+                let mut actions = vec![MenuAction::AddBack, MenuAction::SocialSettings];
+                if self.hosting_world() {
+                    actions.push(MenuAction::Invite(launcher::menu::invite::Action::Open));
+                }
+                actions.push(MenuAction::SearchFriends);
+                actions.extend(self.social_focus_actions());
                 actions
             }
             MenuScreen::Replays => self.replay_focus_actions(),
