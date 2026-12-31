@@ -1,5 +1,6 @@
 use super::HandRigGpu;
 use crate::actor_render::hand_layers::{HandLayerView, HandLayers};
+use crate::actor_render::masks::hand;
 use bevy::{
     prelude::*,
     render::{
@@ -45,7 +46,7 @@ pub(crate) fn permits_direct(world: &World, samples: u32, format: wgpu::TextureF
     };
     let ready = |id| cache.get_render_pipeline(id).is_some();
     let encoded = frame.is_some_and(|frame| {
-        super::bindings::hand_uses_encoded_color(&frame.light, !format.is_srgb())
+        super::bindings::hand_uses_encoded_color(&frame.light, !format.has_srgb_suffix())
     });
     frame.is_some_and(|frame| gpu.publication == Some(frame.publication))
         && gpu.pair(samples, format, encoded).0.is_some_and(ready)
@@ -99,6 +100,8 @@ pub(crate) fn hand_rig<const AFTER_PACK: bool>(
         .get_resource::<HandLayers>()
         .filter(|layers| !layers.is_empty())
         .zip(camera.zip(offset));
+    let slot = hand::requested(world, view_entity);
+    let mut capture = slot.map(|_| hand::Frame::default());
     let drawn = draw_rig(
         world,
         &mut context,
@@ -106,6 +109,7 @@ pub(crate) fn hand_rig<const AFTER_PACK: bool>(
         (target, scene_target),
         *msaa,
         layers.is_some(),
+        capture.as_mut(),
     );
     if let Some((layers, (camera, offset))) = layers {
         layers.draw(
@@ -120,8 +124,14 @@ pub(crate) fn hand_rig<const AFTER_PACK: bool>(
                 depth: &depth.view,
             },
             drawn,
+            capture.as_mut(),
         );
         depth.cleared.record(false);
+    }
+    if let (Some(slot), Some(frame)) = (slot, capture)
+        && frame.recorded()
+    {
+        let _ = slot.set(frame);
     }
     Ok(())
 }
@@ -135,6 +145,7 @@ fn draw_rig(
     (target, scene_target): (&ViewTarget, &crate::scene_target::SceneTarget),
     msaa: Msaa,
     layered: bool,
+    capture: Option<&mut hand::Frame>,
 ) -> bool {
     let (Some(cache), Some(lightmap), Some(binding)) = (
         world.get_resource::<PipelineCache>(),
@@ -146,10 +157,15 @@ fn draw_rig(
     let resolve_output = msaa == Msaa::Sample2 && scene_target.direct_output().is_some();
     let encoded = !resolve_output
         && gpu.uniforms.as_ref().is_some_and(|(_, light)| {
-            super::bindings::hand_uses_encoded_color(light, !scene_target.format().is_srgb())
+            super::bindings::hand_uses_encoded_color(
+                light,
+                !scene_target.format().has_srgb_suffix(),
+            )
         });
     let (pipeline, erase) = gpu.pair(msaa.samples(), scene_target.format(), encoded);
-    let Some(pipeline) = pipeline.and_then(|id| cache.get_render_pipeline(id)) else {
+    let Some((id, pipeline)) =
+        pipeline.and_then(|id| cache.get_render_pipeline(id).map(|pipeline| (id, pipeline)))
+    else {
         return false;
     };
     if gpu.maximum_vertex_count == 0 {
@@ -186,6 +202,14 @@ fn draw_rig(
     let vertices = 0..gpu.maximum_vertex_count;
     let instances = 0..gpu.instance_count.max(1);
     pass.draw(vertices.clone(), instances.clone());
+    if let Some(frame) = capture {
+        frame.draw = Some(hand::Draw::Rig {
+            pipeline: id,
+            binding: binding.clone(),
+            vertices: vertices.end,
+            instances: instances.end,
+        });
+    }
     if let Some(erase) = erase {
         super::erase::erase_draw(
             &mut pass,

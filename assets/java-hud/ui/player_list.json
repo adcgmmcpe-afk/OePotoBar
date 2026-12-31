@@ -1,4 +1,4 @@
-// OePotoBar's Java-style roster overlay. Names fill down columns, at most 20 rows; OePotoBar players carry a badge.
+// OePotoBar's Java-style roster overlay. Names fill down columns, at most 20 rows; OePotoBar players carry a badge; contributors' sparkle and unverified builds' are grey.
 {
   "namespace": "oepotobar_tab",
   "screen": {
@@ -235,7 +235,7 @@
       {
         "oepotobar_badge": {
           "type": "image",
-          "texture": "$oepotobar_badge_texture",
+          "texture": "#oepotobar_badge_texture",
           "size": [
             7,
             7
@@ -250,6 +250,37 @@
           "bindings": [
             {
               "binding_name": "#oepotobar_badge",
+              "binding_type": "collection",
+              "binding_collection_name": "online_players",
+              "binding_name_override": "#visible"
+            },
+            {
+              "binding_name": "#oepotobar_badge_texture",
+              "binding_type": "collection",
+              "binding_collection_name": "online_players",
+              "binding_name_override": "#texture"
+            }
+          ]
+        }
+      },
+      {
+        "oepotobar_contributor_badge": {
+          "type": "custom",
+          "renderer": "oepotobar_contributor_badge",
+          "size": [
+            7,
+            7
+          ],
+          "offset": [
+            -6,
+            0
+          ],
+          "anchor_from": "top_right",
+          "anchor_to": "top_right",
+          "layer": 2,
+          "bindings": [
+            {
+              "binding_name": "#oepotobar_contributor_badge",
               "binding_type": "collection",
               "binding_collection_name": "online_players",
               "binding_name_override": "#visible"

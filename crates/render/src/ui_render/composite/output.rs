@@ -24,17 +24,20 @@ pub(crate) fn ui_present(
 ) {
     let entity = view.entity();
     let (output, _, camera, layer, native, scene) = view.into_inner();
+    let native = native.filter(|native| native.is_ready());
     if let Some(layer) = layer {
         layer.presented.store(false, Ordering::Relaxed);
         layer.content_presented.store(false, Ordering::Relaxed);
         layer.composited.store(false, Ordering::Relaxed);
-        if let Some(direct) = scene.and_then(|scene| scene.direct_output()) {
+        if let Some(direct) = scene.and_then(|scene| scene.hud_output(native.is_some())) {
             direct.present(world, &mut context, output, layer);
+            if let Some(native) = native {
+                native.mark_presented();
+            }
             layer.presented.store(true, Ordering::Relaxed);
             return;
         }
     }
-    let native = native.filter(|native| native.is_ready());
     let target = UiTarget::new(output, native);
     let resources = world
         .get_resource::<UiGpu>()
@@ -135,7 +138,7 @@ pub(crate) fn ui_present(
     // Native composition and the output blit read the resolved scene.
     crate::scene_target::ensure_resolved(world, entity, &mut context);
     if let Some(native) = native {
-        native.present(world, &mut context, output);
+        native.present(world, &mut context, entity, output);
     }
 }
 
@@ -145,6 +148,7 @@ type UiOutputQuery = (
     Option<&'static ExtractedCamera>,
     Option<&'static UiLayerTexture>,
     Option<&'static bevy::render::view::ResolvedCompositingSpace>,
+    Option<&'static bevy::render::view::ViewDisplayTarget>,
     Option<&'static NativeUiTarget>,
 );
 
@@ -159,7 +163,7 @@ fn observe_ui_output(
         >,
     >,
 ) {
-    let (target, _, camera, layer, space, native) = view.into_inner();
+    let (target, _, camera, layer, space, display, native) = view.into_inner();
     let Some(layer) = layer else {
         return;
     };
@@ -199,6 +203,12 @@ fn observe_ui_output(
             blend_state,
             samples: 1,
             source_space: bevy::render::view::ResolvedCompositingSpace::space(space),
+            display_color_space: Some(
+                display
+                    .map(|target| target.0)
+                    .unwrap_or_default()
+                    .color_space,
+            ),
         },
     );
     layer.content_presented.store(

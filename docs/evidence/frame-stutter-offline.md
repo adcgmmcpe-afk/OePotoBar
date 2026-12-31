@@ -136,7 +136,9 @@ local inputs are absent.
 - `-p oepotobar --lib synthetic_player_lobby_bench -- --ignored --nocapture`
   uses `OEPOTOBAR_RENDER_PACK` pointing to the supplied archive renamed from its
   manifest as `<uuid>_<version>.mcpack`. `OEPOTOBAR_LOBBY_PLAYERS=128` and
-  `OEPOTOBAR_LOBBY_MOVING=1` select the moving population. No socket is opened.
+  `OEPOTOBAR_LOBBY_MOVING=1` select the moving population. `OEPOTOBAR_LOBBY_GROUND=1` loads
+  terrain, so actors pay for occlusion, and `OEPOTOBAR_LOBBY_FPS=400` sets the frame rate.
+  No socket is opened.
 - `-p oepotobar --lib offline_server_hud_publication_cost -- --ignored --nocapture`
   uses `OEPOTOBAR_FORM_PACK_DIR` with the two extracted directories containing
   `ui/hud_screen.json`, separated by `:`. It publishes actual painted vertices.

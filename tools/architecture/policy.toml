@@ -151,6 +151,10 @@ ownership_record = "THIRD_PARTY_NOTICES.md"
 path = "tools/localserver/testdata/player-preview-layers/textures/"
 ownership_record = "tools/localserver/testdata/player-preview-layers/README.md"
 
+[[owned_artifacts]]
+path = "tools/localserver/fixtures/fog_reset/pack/textures/"
+ownership_record = "tools/localserver/fixtures/fog_reset/README.md"
+
 # Generated metadata owned by assets, rather than runtime pack content.
 [[owned_artifacts]]
 path = "crates/assets/data/entity-facts-v2259.bin"
@@ -254,7 +258,7 @@ forbidden_dependencies = ["asset-compiler", "assets"]
 [[crates]]
 name = "assets"
 path = "crates/assets"
-allowed_dependencies = ["block-transform", "protocol-ids", "render-api"]
+allowed_dependencies = ["block-transform", "pack-json", "protocol-ids", "render-api"]
 forbidden_dependencies = ["asset-compiler", "clap", "image", "diagnostics", "pack-runtime", "render", "render-model"]
 forbidden_transitive_dependencies = ["protocol", "tokio"]
 test_support_features = ["test-support"]
@@ -304,7 +308,7 @@ forbidden_transitive_dependencies = ["app", "oepotobar", "asset-compiler", "pack
 [[crates]]
 name = "pack-compiler"
 path = "crates/pack-compiler"
-allowed_dependencies = ["pack-compile-input", "pack-json", "assets"]
+allowed_dependencies = ["pack-compile-input", "pack-json", "assets", "particles"]
 forbidden_dependencies = ["pack-entity-compiler", "pack-font-compiler", "asset-compiler", "clap"]
 forbidden_transitive_dependencies = ["app", "oepotobar", "asset-compiler", "clap", "protocol", "client-world", "chunk-pipeline", "render"]
 
@@ -395,7 +399,7 @@ forbidden_transitive_dependencies = ["app", "oepotobar", "client-ui", "player-st
 [[crates]]
 name = "client-shell"
 path = "crates/client-shell"
-allowed_dependencies = ["cosmetics", "assets", "bridge", "chunk-pipeline", "client-session", "client-state", "client-ui", "client-world", "developer-control", "json-ui", "launcher", "launcher-host", "pack-runtime", "player-state", "protocol", "render-scene", "render-api", "render-model", "resource-pack", "rich-presence", "semantic-input", "server-experience", "test-time", "ui"]
+allowed_dependencies = ["cosmetics", "assets", "bridge", "chunk-pipeline", "client-session", "client-state", "client-ui", "client-world", "developer-control", "json-ui", "launcher", "launcher-host", "pack-runtime", "player-state", "protocol", "render-scene", "render-api", "render-model", "resource-pack", "rich-presence", "semantic-input", "server-experience", "session-scope", "test-time", "ui"]
 forbidden_dependencies = ["client-runtime", "client-interaction", "client-extensions", "client-presentation", "client-audio", "oepotobar", "asset-compiler", "pack-compiler", "pack-compile-input", "pack-entity-compiler", "pack-font-compiler"]
 forbidden_transitive_dependencies = ["app", "oepotobar", "client-runtime", "client-interaction", "client-extensions", "client-presentation", "client-audio"]
 test_support_features = ["test-support"]
@@ -507,7 +511,7 @@ forbidden_dependencies = ["asset-compiler"]
 [[crates]]
 name = "oepotobar-headless"
 path = "crates/headless"
-allowed_dependencies = ["assets", "bridge", "client-session", "client-world", "developer-control", "gameplay", "inventory", "pack-runtime", "player-state", "protocol", "protocol-ids", "resource-pack", "semantic-input", "sim", "simulation-clock", "test-time", "world"]
+allowed_dependencies = ["assets", "bridge", "client-session", "client-world", "developer-control", "gameplay", "inventory", "pack-runtime", "player-state", "protocol", "protocol-ids", "render-api", "resource-pack", "semantic-input", "sim", "simulation-clock", "test-time", "world"]
 forbidden_transitive_dependencies = ["app", "winit", "render", "meshing", "client-audio", "client-ui"]
 
 # Control wire, auth and recording primitives shared by the client glue and controllers.
@@ -520,7 +524,7 @@ forbidden_dependencies = ["asset-compiler"]
 [[crates]]
 name = "video-encode"
 path = "crates/video-encode"
-allowed_dependencies = []
+allowed_dependencies = ["test-time"]
 
 [[crates]]
 name = "render-api"
@@ -617,8 +621,8 @@ forbidden_dependencies = ["asset-compiler"]
 [[crates]]
 name = "oepotobar-ios"
 path = "packaging/ios/client"
-allowed_dependencies = ["app", "diagnostics", "launcher", "shaderpack"]
-forbidden_dependencies = ["asset-compiler"]
+# iOS starts no other process, so this host alone links the compiler and hands it to `first-run`.
+allowed_dependencies = ["app", "asset-compiler", "assets", "diagnostics", "first-run", "launcher", "shaderpack", "test-time"]
 
 [[crates]]
 name = "sim"
@@ -786,7 +790,17 @@ forbidden_dependencies = ["asset-compiler"]
 [[crates]]
 name = "architecture"
 path = "tools/architecture"
-allowed_dependencies = ["workspace-declarations"]
+allowed_dependencies = ["parity", "workspace-declarations"]
+
+[[crates]]
+name = "parity"
+path = "crates/parity"
+allowed_dependencies = ["json-ui", "protocol", "simulation-clock"]
+
+[[crates]]
+name = "parity-cli"
+path = "tools/parity"
+allowed_dependencies = ["architecture", "parity"]
 
 [[crates]]
 name = "devtool"
@@ -875,11 +889,6 @@ producer = "crates/diagnostics/src/markers.rs"
 literal = "OEPOTOBAR_NETWORK_PUMP_TERMINAL"
 kind = "log_only"
 producer = "crates/client-session/src/session.rs"
-
-[[markers]]
-literal = "OEPOTOBAR_TRANSPARENT_SORT_COMMITTED"
-kind = "log_only"
-producer = "crates/diagnostics/src/markers.rs"
 
 [[markers]]
 literal = "OEPOTOBAR_WORLD_READY"
@@ -1134,6 +1143,12 @@ path = "crates/gameplay/src/movement/physics.rs"
 owner = "LocalPhysicsController"
 owned_type = "PlayerState"
 
+# The same predicted state, as each retained tick started with it.
+[[module_boundaries.ownership_exceptions]]
+path = "crates/gameplay/src/movement/physics/controller_frame.rs"
+owner = "FrameEntry"
+owned_type = "PlayerState"
+
 [[module_boundaries]]
 path = "crates/client-session/src"
 forbidden_modules = ["pack_compiler", "pack_compile_input", "pack_entity_compiler", "pack_font_compiler", "pack_runtime", "oepotobar", "bevy", "render", "client_ui", "gameplay", "chunk_pipeline", "UiRuntime", "MovementTicker"]
@@ -1189,6 +1204,7 @@ clock_free_crates = [
     "crates/java-resource-pack",
     "crates/json-ui",
     "crates/pack-json",
+    "crates/parity",
     "crates/meshing",
     "crates/player-state",
     "crates/render-api",
@@ -1240,6 +1256,11 @@ path = "crates/diagnostics/src/rate.rs"
 exports = [
     "tracing",
 ]
+
+# Browser preferences use the scale types from the launcher menu without a direct UI dependency.
+[[reexport_allowances]]
+path = "crates/launcher/src/lib.rs"
+exports = ["ui::GuiScaleModifier", "ui::GuiScalePercent"]
 
 # Admitted wire records for consumers that may not depend on `protocol`: `chunk-pipeline`
 # production and `player-state`. Remove an export when neither names it.
@@ -1410,7 +1431,7 @@ reason = "Java 1.21.2+ equipment texture file name renamed to the Bedrock turtle
 [[identifier_literal_exceptions]]
 path = "crates/pack-compiler/input/src/pack/block.rs"
 literal = "missing_tile"
-reason = "terrain_texture.json key that native BlockGraphics uses for blocks without graphics, not a block identifier."
+reason = "terrain_texture.json key for blocks without graphics, not a block identifier."
 
 [identifier_literals]
 owners = [
@@ -1453,6 +1474,11 @@ literal = "the_end"
 reason = "Script API name of the End dimension, not a biome or block identifier."
 
 [[identifier_literal_exceptions]]
+path = "crates/launcher-host/src/local_worlds/unastar.rs"
+literal = "bedrock"
+reason = "Unastar's TOML world generator name is independent of the Minecraft block identifier."
+
+[[identifier_literal_exceptions]]
 path = "tools/devtool/src/startup.rs"
 literal = "mesa"
 reason = "Directory for the Mesa driver's isolated shader cache, independent of biome identifiers."
@@ -1463,7 +1489,7 @@ literal = "target"
 reason = "Cargo compiler-artifact JSON field, independent of game identifiers."
 
 [[identifier_literal_exceptions]]
-path = "crates/oreui/src/settings/localization.rs"
+path = "crates/launcher/src/menu/settings_options/language.rs"
 literal = "fr"
 reason = "French locale prefix used to select settings translations, not a game identifier."
 
@@ -2270,3 +2296,8 @@ reason = "A door texture suffix in the existing provisional PBR name conversion.
 path = "tools/jsonui-editor/src/figma/convert/button.rs"
 literal = "locked"
 reason = "A button state name in the editor conversion contract, independent of pack asset identifiers."
+
+[[identifier_literal_exceptions]]
+path = "crates/mod-host/src/display.rs"
+literal = "tip"
+reason = "The mod API's name for the server's tip text row, independent of pack asset identifiers."

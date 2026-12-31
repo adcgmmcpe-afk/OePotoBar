@@ -524,8 +524,13 @@ fn initial_actor_allocation_failure_leaves_the_app_running_without_actor_resourc
 #[test]
 fn initial_actor_allocation_failure_still_prepares_actor_pipelines() {
     use bevy::{
-        prelude::Msaa,
-        render::{render_resource::PipelineCache, renderer::RenderDevice},
+        math::{Mat4, UVec4},
+        prelude::{GlobalTransform, Msaa},
+        render::{
+            render_resource::PipelineCache,
+            renderer::RenderDevice,
+            view::{ExtractedView, RetainedViewEntity},
+        },
     };
     let mut app = app_with_noop_render_sub_app();
     app.add_plugins(ActorRenderPlugin);
@@ -548,7 +553,21 @@ fn initial_actor_allocation_failure_still_prepares_actor_pipelines() {
     world.insert_resource(bevy::ecs::error::FallbackErrorHandler(
         bevy::ecs::error::ignore,
     ));
-    world.spawn((Msaa::Off, crate::render_test_support::camera(false)));
+    let view = world.spawn_empty().id();
+    world.entity_mut(view).insert((
+        Msaa::Off,
+        crate::render_test_support::camera(false),
+        ExtractedView {
+            retained_view_entity: RetainedViewEntity::new(view.into(), None, 0),
+            clip_from_view: Mat4::IDENTITY,
+            world_from_view: GlobalTransform::IDENTITY,
+            clip_from_world: None,
+            target_format: render_scene::SCENE_COLOR_FORMAT,
+            viewport: UVec4::new(0, 0, 1, 1),
+            color_grading: Default::default(),
+            invert_culling: false,
+        },
+    ));
     world.run_schedule(Render);
     assert!(
         world
@@ -668,10 +687,7 @@ fn compact_actor_layout_preserves_both_endpoints_with_four_storage_buffers() {
     let Some(gpu) = crate::gpu_snapshot::Gpu::for_fixture_with_limits(
         "compact actor endpoints",
         wgpu::Features::empty(),
-        wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 4,
-            ..Default::default()
-        },
+        crate::device_settings::with_storage_buffer_limit(Default::default(), 4),
     ) else {
         return;
     };
@@ -931,6 +947,7 @@ fn failed_actor_buffer_publications_skip_draws_and_later_publications_recover() 
             let mut frame = world.resource_mut::<render_scene::ActorRenderFrame>();
             frame.rig.geometry_revision += 1;
             frame.rig.frame_generation += 1;
+            Arc::make_mut(&mut frame.rig.instances)[0].tint ^= 1;
             frame.rig.geometry_vertices = render_model::ActorRigVertexSegments::from_vertices(
                 vec![render_model::ActorRigVertex::default(); 12],
             );
@@ -961,4 +978,47 @@ fn failed_actor_buffer_publications_skip_draws_and_later_publications_recover() 
             .unwrap();
         assert_eq!(world.resource::<ActorGpu>().instance_count, 1, "{label}");
     }
+}
+
+#[test]
+fn unchanged_actor_publications_skip_writes_but_instance_updates_upload() {
+    use bevy::ecs::system::RunSystemOnce;
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut app = app_with_noop_render_sub_app();
+    app.add_plugins(ActorRenderPlugin);
+    app.finish();
+    let world = app.sub_app_mut(RenderApp).world_mut();
+    world.run_schedule(RenderStartup);
+    let mut frame = generic_frame();
+    world.insert_resource(frame.clone());
+    world
+        .run_system_once(super::prepare_actor_resources)
+        .unwrap();
+    let writes = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&writes);
+    let _record = crate::gpu_allocation::inject(move |label, bytes| {
+        if label == "actor instance and bone upload" {
+            seen.borrow_mut().push(bytes);
+        }
+        false
+    });
+    frame.rig.frame_generation += 1;
+    world.insert_resource(frame.clone());
+    world
+        .run_system_once(super::prepare_actor_resources)
+        .unwrap();
+    assert!(writes.borrow().is_empty());
+    assert_eq!(world.resource::<ActorGpu>().instance_count, 1);
+    Arc::make_mut(&mut frame.rig.instances)[0].partial_tick = 0.5;
+    frame.rig.frame_generation += 1;
+    world.insert_resource(frame);
+    world
+        .run_system_once(super::prepare_actor_resources)
+        .unwrap();
+    assert_eq!(
+        &*writes.borrow(),
+        &[size_of::<render_model::ActorGpuInstance>() as u64]
+    );
+    assert_eq!(world.resource::<ActorGpu>().instances[0].partial_tick, 0.5);
 }

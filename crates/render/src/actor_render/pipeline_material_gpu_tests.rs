@@ -296,7 +296,7 @@ fn additive_actor_material_adds_rgb_even_when_texture_alpha_is_zero() {
         blend.color.dst_factor,
         bevy::render::render_resource::BlendFactor::One
     );
-    let srgb = target.format.is_srgb();
+    let srgb = target.format.has_srgb_suffix();
     let gamma = fragment.shader_defs.iter().any(
         |define| matches!(define, ShaderDefVal::Bool(name, true) if name == "ACTOR_GAMMA_BLEND"),
     );
@@ -379,7 +379,7 @@ fn alpha_weighted_additive_actor_preserves_destination_and_fades_source() {
         blend.color.dst_factor,
         bevy::render::render_resource::BlendFactor::One
     );
-    let srgb = target.format.is_srgb();
+    let srgb = target.format.has_srgb_suffix();
     let gamma = fragment.shader_defs.iter().any(
         |define| matches!(define, ShaderDefVal::Bool(name, true) if name == "ACTOR_GAMMA_BLEND"),
     );
@@ -443,7 +443,11 @@ fn actor_material_black_plate_blends_encoded_destination_channels() {
         )
         .unwrap();
     let fragment = descriptor.fragment.unwrap();
-    let srgb = fragment.targets[0].as_ref().unwrap().format.is_srgb();
+    let srgb = fragment.targets[0]
+        .as_ref()
+        .unwrap()
+        .format
+        .has_srgb_suffix();
     let gamma = fragment.shader_defs.iter().any(
         |define| matches!(define, ShaderDefVal::Bool(name, true) if name == "ACTOR_GAMMA_BLEND"),
     );
@@ -511,7 +515,11 @@ fn always_passing_depth_materials_ignore_occluders_and_draw_after_opaque_geometr
         let gamma = fragment.shader_defs.iter().any(
             |define| matches!(define, ShaderDefVal::Bool(name, true) if name == "ACTOR_GAMMA_BLEND"),
         );
-        let srgb = fragment.targets[0].as_ref().unwrap().format.is_srgb();
+        let srgb = fragment.targets[0]
+            .as_ref()
+            .unwrap()
+            .format
+            .has_srgb_suffix();
         assert_eq!((gamma, srgb), (depth_always, !depth_always));
         let depth = descriptor.depth_stencil.unwrap();
         assert_eq!(depth.depth_write_enabled, Some(true));
@@ -574,7 +582,7 @@ fn ordinary_dissolve_color_finishes_before_depth_writing_transparency() {
             .as_ref()
             .unwrap()
             .format
-            .is_srgb()
+            .has_srgb_suffix()
     );
 }
 
@@ -635,9 +643,17 @@ fn invisible_emissive_material_keeps_eye_texels_and_rejects_alpha_endpoints() {
     ) else {
         return;
     };
+    for blend in [false, true] {
+        check_emissive_endpoints(&gpu, blend);
+    }
+}
+
+/// Only fractional alpha should contribute to the emissive-only pass.
+fn check_emissive_endpoints(gpu: &gpu_snapshot::Gpu, blend: bool) {
     let plane = actor_raster::cube([16, 0, 16], true, false);
     let mut material = TestMaterial {
-        alpha_test: true,
+        alpha_test: !blend,
+        blend,
         cull: false,
         emissive: true,
         only_emissive: true,
@@ -645,7 +661,7 @@ fn invisible_emissive_material_keeps_eye_texels_and_rejects_alpha_endpoints() {
     }
     .material(EntityRenderMaterial::Default);
     let clear = actor_raster::raster_material_target(
-        &gpu,
+        gpu,
         &plane,
         material,
         false,
@@ -655,7 +671,7 @@ fn invisible_emissive_material_keeps_eye_texels_and_rejects_alpha_endpoints() {
     );
     for alpha in [0, 255] {
         let frame = actor_raster::raster_material_target(
-            &gpu,
+            gpu,
             &plane,
             material,
             false,
@@ -663,10 +679,14 @@ fn invisible_emissive_material_keeps_eye_texels_and_rejects_alpha_endpoints() {
             true,
             false,
         );
-        assert_eq!(center(&frame), center(&clear), "alpha {alpha}");
+        assert_eq!(
+            center(&frame),
+            center(&clear),
+            "alpha {alpha}, blend {blend}"
+        );
     }
     let eyes = actor_raster::raster_material_target(
-        &gpu,
+        gpu,
         &plane,
         material,
         false,
@@ -677,7 +697,7 @@ fn invisible_emissive_material_keeps_eye_texels_and_rejects_alpha_endpoints() {
     assert_ne!(center(&eyes), center(&clear));
     material.state.as_mut().unwrap().only_emissive = false;
     let ordinary = actor_raster::raster_material_target(
-        &gpu,
+        gpu,
         &plane,
         material,
         false,

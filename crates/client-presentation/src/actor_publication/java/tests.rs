@@ -243,7 +243,7 @@ fn local_head_tracks_between_tick_look_while_moving_without_committing_a_pose() 
             ..rig
         };
         for alpha in [0.0, 0.25, 0.75, 1.0] {
-            let input = third_person_input(&rig, actor, None, alpha, true);
+            let input = third_person_input(&rig, actor, None, false, alpha, true);
             let body = lerp_degrees(rig.java.body_yaw[0], rig.java.body_yaw[1], alpha);
             assert_eq!(input.head_pitch, pitch);
             assert!(wrap_degrees(input.head_yaw + body - head_yaw).abs() < 1e-4);
@@ -284,7 +284,7 @@ fn nonlocal_head_keeps_tick_interpolation_and_takes_the_short_yaw_path() {
         ..rig
     };
     for alpha in [0.0, 0.25, 0.75, 1.0] {
-        let input = third_person_input(&rig, &actor, None, alpha, false);
+        let input = third_person_input(&rig, &actor, None, false, alpha, false);
         let body = lerp_degrees(rig.java.body_yaw[0], rig.java.body_yaw[1], alpha);
         assert_eq!(input.head_pitch, 10.0 + 20.0 * alpha);
         assert!(wrap_degrees(input.head_yaw + body - (179.0 + 2.0 * alpha)).abs() < 1e-4);
@@ -304,7 +304,7 @@ fn nonlocal_head_pitch_takes_the_short_path_across_the_signed_boundary() {
         actor.previous_pose.pitch = previous;
         actor.pitch = current;
         for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let input = third_person_input(&rig, &actor, None, alpha, false);
+            let input = third_person_input(&rig, &actor, None, false, alpha, false);
             assert_eq!(input.head_pitch, previous + delta * alpha);
         }
     }
@@ -945,7 +945,9 @@ fn retained_java_poses_match_fresh_retargeting_across_ticks() {
             let actor = stream.authority().actor(1).unwrap();
             let posed =
                 third_person(&stream, &rig, actor, None, true, alpha, &mut scratch).unwrap();
-            let pose = java::java_biped(&third_person_input(&posed.rig, actor, None, alpha, true));
+            let pose = java::java_biped(&third_person_input(
+                &posed.rig, actor, None, false, alpha, true,
+            ));
             let fresh = retargeted(&stream, &posed.rig, &pose, &parts, alpha).unwrap();
             assert_eq!(
                 render_bits(&posed.bones),
@@ -1018,4 +1020,142 @@ fn java_frames_between_ticks_allocate_only_published_poses() {
         let published = 1 + if layers > 0 { 1 + layers } else { 0 };
         assert_eq!(allocations, published, "{layers} persona layers");
     }
+}
+
+/// Held remotes retain both published allocations. A due draw refreshes them together.
+#[test]
+fn remote_java_pose_follows_the_controller_hold() {
+    let mut stream = head_stream();
+    stream.sync_local_player_pose(&uploaded_skin_feed(true));
+    stream.prepare_actor_appearance_fixture();
+    stream.advance_actor_interpolation_frame(1);
+    let rig = stream.authority().actor_rig(1).unwrap();
+    let actor = stream.authority().actor(1).unwrap();
+    let mut scratch = PoseScratch::default();
+    let first = third_person_at(
+        &stream,
+        &rig,
+        actor,
+        (None, false),
+        false,
+        0.1,
+        &mut scratch,
+        Some(1),
+    )
+    .unwrap();
+    let old_skin = Arc::clone(&first.posed.skin_layers[0].current);
+    scratch.previous.insert(1, first.posed);
+    let mut body = crate::presentation::actors::actor_rig_presentation(&rig, actor, None, 0.1)
+        .unwrap()
+        .submission
+        .input;
+    for (frame, held) in [(2, true), (3, false)] {
+        let mut next = third_person_at(
+            &stream,
+            &rig,
+            actor,
+            (None, false),
+            false,
+            0.75,
+            &mut scratch,
+            Some(frame),
+        )
+        .unwrap();
+        body.current_bones = next.bones;
+        next.posed
+            .finish(held, &mut body, &stream, 0.75, &mut scratch);
+        assert_eq!(Arc::ptr_eq(&first.bones, &body.current_bones), held);
+        assert_eq!(
+            Arc::ptr_eq(&old_skin, &next.posed.skin_layers[0].current),
+            held
+        );
+        assert!(next.posed.reusable());
+        scratch.previous.insert(1, next.posed);
+    }
+    let local = third_person_at(
+        &stream,
+        &rig,
+        actor,
+        (None, false),
+        true,
+        0.9,
+        &mut scratch,
+        Some(4),
+    )
+    .unwrap();
+    assert!(!local.posed.reusable());
+    assert!(!Arc::ptr_eq(&local.bones, &body.current_bones));
+}
+
+/// Equipment can change between samples of the same rig revision.
+#[test]
+fn a_held_java_pose_updates_for_a_new_grip_or_bow_aim() {
+    let mut stream = head_stream();
+    let mut feed = uploaded_skin_feed(true);
+    feed.item_use = client_world::LocalItemUse::Using;
+    stream.sync_local_player_pose(&feed);
+    stream.prepare_actor_appearance_fixture();
+    stream.advance_actor_interpolation_frame(1);
+    let rig = stream.authority().actor_rig(1).unwrap();
+    let actor = stream.authority().actor(1).unwrap();
+    assert!(actor.is_using_item());
+    let mut scratch = PoseScratch::default();
+    let mut body = crate::presentation::actors::actor_rig_presentation(&rig, actor, None, 0.5)
+        .unwrap()
+        .submission
+        .input;
+    for (frame, main) in [(1, None), (2, Some("minecraft:apple")), (3, Some(BOW))] {
+        let mut next = third_person_at(
+            &stream,
+            &rig,
+            actor,
+            (main, false),
+            false,
+            0.5,
+            &mut scratch,
+            Some(frame),
+        )
+        .unwrap();
+        body.current_bones = next.bones;
+        next.posed
+            .finish(true, &mut body, &stream, 0.5, &mut scratch);
+        let fresh = third_person(
+            &stream,
+            &rig,
+            actor,
+            main,
+            false,
+            0.5,
+            &mut PoseScratch::default(),
+        )
+        .unwrap();
+        assert_eq!(body.current_bones, fresh.bones, "{main:?}");
+        assert_eq!(
+            next.posed.skin_layers[0].current,
+            fresh.posed.skin_layers[0].current
+        );
+        scratch.previous.insert(1, next.posed);
+    }
+}
+
+#[test]
+fn high_and_uncounted_java_samples_are_always_fresh() {
+    let before = actor_animation::AnimationWork {
+        high: 2,
+        medium: 4,
+        low_frequency: 3,
+        held: 1,
+    };
+    assert!(!hold_biped(before, before));
+    let mut after = before;
+    after.medium += 1;
+    assert!(!hold_biped(before, after));
+    after.held += 1;
+    assert!(hold_biped(before, after));
+    after.medium -= 1;
+    after.low_frequency += 1;
+    assert!(hold_biped(before, after));
+    after.low_frequency -= 1;
+    after.high += 1;
+    assert!(!hold_biped(before, after));
 }

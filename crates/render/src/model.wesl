@@ -4,10 +4,10 @@ import render::chunk_bindings::{
     animation_frames,
     clock, model_templates, model_templates_length, geometry_streams, atmosphere,
 };
-import render::material::{MaterialGpu, materials, positional_material_id, texture_layer, texture_page, material_uv_flags, texture_model_uv, texture_gradient_scale, material_vertex_shade, material_uses_overlay_mask, material_mask_varyings, material_mask_reference};
+import render::material::{MaterialGpu, materials, positional_material_id, texture_layer, texture_page, material_uv_flags, terrain_texture_address, material_vertex_shade, material_uses_overlay_mask, material_mask_varyings, material_mask_reference};
 import render::world_projection::{section_camera_offset, camera_offset_clip};
 import render::biome_tint::blended_biome_tint_gamma;
-import render::lighting::{light_ao_factor, light_colour, material_ambient_occlusion, material_face_shade, point_lit_terrain_light_colour, tint_to_linear, terrain_light_levels};
+import render::lighting::{light_ao_factor, material_ambient_occlusion, material_face_shade, point_lit_terrain_light_colour, tint_to_linear, terrain_light_levels};
 @if(ALPHA_TO_COVERAGE)
 import render::lighting::{CutoutSample, cutout_alpha_array, cutout_mix};
 
@@ -29,7 +29,6 @@ struct VertexOutput {
     // x: visibility and sidedness flags; y: the exact f32 bits of the OePotoBar mask strength;
     // zw: inverted OePotoBar glow and emissive mask references (zero names none).
     @location(8) @interpolate(flat) visibility: vec4<u32>,
-    @location(9) lighting: vec3<f32>,
     @location(11) native_light_levels: vec2<f32>,
     @location(6) native_ao_face: f32,
     @location(10) @interpolate(flat) world_origin: vec3<f32>,
@@ -69,7 +68,6 @@ fn invisible_vertex() -> VertexOutput {
     invisible.textures.y = 0u;
     invisible.frame_blend = 0.0;
     invisible.visibility.x = 0u;
-    invisible.lighting = vec3(0.0);
     invisible.native_light_levels = vec2(0.0);
     invisible.native_ao_face = 0.0;
     invisible.tint_gamma = vec3(1.0);
@@ -489,6 +487,16 @@ fn model_blend(quad: ModelQuad, flags: u32) -> vec3<f32> {
         quad.block_position, vec3<f32>(quad.chunk_origin.xyz)).rgb;
 }
 
+fn model_tint_gamma(draw: u32, quad: ModelQuad, flags: u32) -> vec3<f32> {
+    @if(TERRAIN_TINT_CACHE) {
+        if (draw < arrayLength(&model_tints)) {
+            let entry = model_tints[draw];
+            if (entry.w == 1u) { return bitcast<vec3<f32>>(entry.xyz); }
+        }
+    }
+    return model_blend(quad, flags);
+}
+
 fn model_tint_entry(draw: u32, origin: u32) -> vec4<u32> {
     let quad = model_quad(draw, origin);
     if (quad.valid == 0u) { return vec4(0u); }
@@ -538,14 +546,12 @@ fn model_vertex(vertex_index: u32, instance_index: u32) -> VertexOutput {
     let ao = model_ambient_occlusion(light_sample, material.flags);
     let dimming = material_face_shade(model_shade_normal(quad, light_sample, material.flags), (light_sample & 2048u) != 0u, material.flags);
     let terrain_shade = select(material_vertex_shade(ao, dimming, material.flags, material.ao_exponent), pad_shade, is_lily_pad);
-    out.lighting = light_colour(light_sample) * terrain_shade;
     out.native_light_levels = terrain_light_levels(light_sample);
     out.native_ao_face = terrain_shade;
     // Crop the decoded attributes at the same coordinates as geometry and UVs.
     // Keeping these as floats avoids repeating or quantizing a whole-face gradient.
     if (quad.surface_patch != 0u) {
         let point = patch_coordinate(quad, corner);
-        out.lighting = vec3(0.0);
         out.native_light_levels = vec2(0.0);
         out.native_ao_face = 0.0;
         for (var source = 0u; source < 4u; source += 1u) {
@@ -554,7 +560,6 @@ fn model_vertex(vertex_index: u32, instance_index: u32) -> VertexOutput {
             let source_ao = model_ambient_occlusion(sample, material.flags);
             let source_dimming = material_face_shade(model_shade_normal(quad, sample, material.flags), (sample & 2048u) != 0u, material.flags);
             let source_shade = material_vertex_shade(source_ao, source_dimming, material.flags, material.ao_exponent);
-            out.lighting += weight * light_colour(sample) * source_shade;
             out.native_light_levels += weight * terrain_light_levels(sample);
             out.native_ao_face += weight * source_shade;
         }
@@ -567,10 +572,7 @@ fn model_vertex(vertex_index: u32, instance_index: u32) -> VertexOutput {
     let tint_kind = material.flags & 0x30u;
     @if(!OPAQUE_OVERDRAW)
     if (tint_kind != 0u) {
-        @if(TERRAIN_TINT_CACHE)
-        out.tint_gamma = bitcast<vec3<f32>>(model_tints[instance_index].xyz);
-        @if(!TERRAIN_TINT_CACHE)
-        out.tint_gamma = model_blend(quad, material.flags);
+        out.tint_gamma = model_tint_gamma(instance_index, quad, material.flags);
     }
     return out;
 }
@@ -581,23 +583,23 @@ fn sample_ref(texture_ref: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> 
     let layer = texture_layer(texture_ref);
     let page = texture_page(texture_ref);
     if (page == 0u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_0, 0));
-        return textureSampleGrad(terrain_gamma_page_0, model_sampler, texture_model_uv(texture_ref, uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_0, texture_ref, uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_0, model_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 1u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_1, 0));
-        return textureSampleGrad(terrain_gamma_page_1, model_sampler, texture_model_uv(texture_ref, uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_1, texture_ref, uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_1, model_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 2u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_2, 0));
-        return textureSampleGrad(terrain_gamma_page_2, model_sampler, texture_model_uv(texture_ref, uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_2, texture_ref, uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_2, model_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 3u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_3, 0));
-        return textureSampleGrad(terrain_gamma_page_3, model_sampler, texture_model_uv(texture_ref, uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_3, texture_ref, uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_3, model_sampler, address.uv, layer, address.dx, address.dy);
     }
-    let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_4, 0));
-    return textureSampleGrad(terrain_gamma_page_4, model_sampler, texture_model_uv(texture_ref, uv), layer, dx * scale, dy * scale);
+    let address = terrain_texture_address(terrain_gamma_page_4, texture_ref, uv, dx, dy, false);
+    return textureSampleGrad(terrain_gamma_page_4, model_sampler, address.uv, layer, address.dx, address.dy);
 }
 
 // Bamboo's atlas rectangle includes replicated border texels. Other model UVs retain their addressing.
@@ -608,23 +610,23 @@ fn sample_model_ref(in: VertexOutput, texture_ref: u32, dx: vec2<f32>, dy: vec2<
     let layer = texture_layer(texture_ref);
     let page = texture_page(texture_ref);
     if (page == 0u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_0, 0));
-        return textureSampleGrad(terrain_gamma_page_0, block_sampler, texture_model_uv(texture_ref, in.uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_0, texture_ref, in.uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_0, block_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 1u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_1, 0));
-        return textureSampleGrad(terrain_gamma_page_1, block_sampler, texture_model_uv(texture_ref, in.uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_1, texture_ref, in.uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_1, block_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 2u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_2, 0));
-        return textureSampleGrad(terrain_gamma_page_2, block_sampler, texture_model_uv(texture_ref, in.uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_2, texture_ref, in.uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_2, block_sampler, address.uv, layer, address.dx, address.dy);
     }
     if (page == 3u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_3, 0));
-        return textureSampleGrad(terrain_gamma_page_3, block_sampler, texture_model_uv(texture_ref, in.uv), layer, dx * scale, dy * scale);
+        let address = terrain_texture_address(terrain_gamma_page_3, texture_ref, in.uv, dx, dy, false);
+        return textureSampleGrad(terrain_gamma_page_3, block_sampler, address.uv, layer, address.dx, address.dy);
     }
-    let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_4, 0));
-    return textureSampleGrad(terrain_gamma_page_4, block_sampler, texture_model_uv(texture_ref, in.uv), layer, dx * scale, dy * scale);
+    let address = terrain_texture_address(terrain_gamma_page_4, texture_ref, in.uv, dx, dy, false);
+    return textureSampleGrad(terrain_gamma_page_4, block_sampler, address.uv, layer, address.dx, address.dy);
 }
 
 // Coverage shares the authored UV rectangle and gradients for the source image with color.
@@ -638,25 +640,24 @@ sampled: vec4<f32>, @if(ALPHA_TO_COVERAGE)
 repeat_uv: bool) -> CutoutSample {
     let layer = texture_layer(texture_ref);
     let page = texture_page(texture_ref);
-    let coordinate = texture_model_uv(texture_ref, uv);
     if (page == 0u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_0, 0));
-        return cutout_alpha_array(terrain_gamma_page_0, coordinate, layer, dx * scale, dy * scale, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
+        let address = terrain_texture_address(terrain_gamma_page_0, texture_ref, uv, dx, dy, false);
+        return cutout_alpha_array(terrain_gamma_page_0, address.uv, layer, address.dx, address.dy, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
     }
     if (page == 1u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_1, 0));
-        return cutout_alpha_array(terrain_gamma_page_1, coordinate, layer, dx * scale, dy * scale, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
+        let address = terrain_texture_address(terrain_gamma_page_1, texture_ref, uv, dx, dy, false);
+        return cutout_alpha_array(terrain_gamma_page_1, address.uv, layer, address.dx, address.dy, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
     }
     if (page == 2u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_2, 0));
-        return cutout_alpha_array(terrain_gamma_page_2, coordinate, layer, dx * scale, dy * scale, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
+        let address = terrain_texture_address(terrain_gamma_page_2, texture_ref, uv, dx, dy, false);
+        return cutout_alpha_array(terrain_gamma_page_2, address.uv, layer, address.dx, address.dy, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
     }
     if (page == 3u) {
-        let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_3, 0));
-        return cutout_alpha_array(terrain_gamma_page_3, coordinate, layer, dx * scale, dy * scale, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
+        let address = terrain_texture_address(terrain_gamma_page_3, texture_ref, uv, dx, dy, false);
+        return cutout_alpha_array(terrain_gamma_page_3, address.uv, layer, address.dx, address.dy, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
     }
-    let scale = texture_gradient_scale(texture_ref, textureDimensions(terrain_gamma_page_4, 0));
-    return cutout_alpha_array(terrain_gamma_page_4, coordinate, layer, dx * scale, dy * scale, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
+    let address = terrain_texture_address(terrain_gamma_page_4, texture_ref, uv, dx, dy, false);
+    return cutout_alpha_array(terrain_gamma_page_4, address.uv, layer, address.dx, address.dy, sampled, repeat_uv, MODEL_ALPHA_THRESHOLD);
 }
 
 // Repeating quads read the neighbouring tile across a seam; single-tile quads stop at their edge.
@@ -680,10 +681,8 @@ fn distance_fog_amount(world_position: vec3<f32>) -> f32 {
     );
 }
 
-// Current TopSnow tessellator -> ordinary terrain ->
-// AO/flat lighting. A bounded world model is not an entity material:
-// RenderChunk multiplies atlas/palette, vertex AO and lightmap in gamma RGB.
-// Encode only at our existing Bevy sRGB framebuffer boundary.
+// Layered snow uses ordinary terrain lighting. Multiply the tinted atlas, vertex AO and
+// lightmap in gamma RGB, then encode at Bevy's sRGB framebuffer boundary.
 // Callers supply the UV derivatives from uniform control flow, as browsers require.
 fn ordinary_world_model_gamma_colour(in: VertexOutput, sampled_gamma: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     // Alpha-masked tint: alpha weights the tint and the face stays opaque, as on cube faces.

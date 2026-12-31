@@ -100,7 +100,8 @@ pub(crate) fn far_terrain<const AFTER_PACK: bool>(
             pass.set_bind_group(1, &lightmap.bind_group, &[]);
             for draw in draws {
                 let quads = quads(draw);
-                pass.draw(quads.start * 6..quads.end * 6, draw.slot..draw.slot + 1);
+                let instance = (draw.slot << 1) | u32::from(draw.fading);
+                pass.draw(quads.start * 6..quads.end * 6, instance..instance + 1);
             }
         }
     };
@@ -108,7 +109,7 @@ pub(crate) fn far_terrain<const AFTER_PACK: bool>(
         "far terrain",
         false,
         state.translucent.draws.is_empty(),
-        &[&state.steady, &state.handoff],
+        &[&state.solid, &state.steady, &state.handoff],
         |draw| &draw.quads,
     );
     draw(

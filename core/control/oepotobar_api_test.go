@@ -11,13 +11,15 @@ import (
 )
 
 type fakeOePotoBarAPI struct {
-	configs     chan oepotobarapi.Config
-	lookups     chan []string
-	answer      []string
-	uuidLookups chan []string
-	uuidAnswer  []string
-	err         error
-	limit       int
+	configs      chan oepotobarapi.Config
+	lookups      chan []string
+	answer       []string
+	uuidLookups  chan []string
+	uuidAnswer   []string
+	contributors []string
+	unverified   []string
+	err          error
+	limit        int
 }
 
 // LookupLimit supplies the fallback wire batch size for the test API.
@@ -38,7 +40,7 @@ func (api *fakeOePotoBarAPI) Lookup(_ context.Context, xuids, uuids []string) (o
 	if api.uuidLookups != nil {
 		api.uuidLookups <- uuids
 	}
-	return oepotobarapi.LookupResult{OePotoBar: api.answer, OePotoBarUUIDs: api.uuidAnswer}, api.err
+	return oepotobarapi.LookupResult{OePotoBar: api.answer, OePotoBarUUIDs: api.uuidAnswer, Contributors: api.contributors, Unverified: api.unverified}, api.err
 }
 
 func startOePotoBarControl(t *testing.T, api OePotoBarAPI) (string, *Server) {
@@ -76,7 +78,15 @@ func TestOePotoBarConfigurationReachesTheConnection(t *testing.T) {
 	if got := <-api.configs; got != (oepotobarapi.Config{ClientVersion: "0.1.18", ClientBuild: 42, Channel: "beta", Visible: false}) {
 		t.Fatalf("config = %+v", got)
 	}
+	payload = exchange(t, dir, []byte(`{"jsonrpc":"2.0","id":1,"method":"oepotobar_api.v1","params":{"client_version":"0.1.18","channel":"beta","visible":true,"server":"islands","placed":true}}`))
+	if err := rpcError(t, payload); err != nil {
+		t.Fatalf("played server rejected: %s", payload)
+	}
+	if got := <-api.configs; got.Server != "islands" || !got.Placed {
+		t.Fatalf("played server = %+v", got)
+	}
 	for _, params := range []string{
+		`{"client_version":"0.1.18","channel":"beta","visible":true,"server":"play.example.org"}`,
 		`{"client_version":"0.1.18","channel":"beta"}`,
 		`{"client_version":"","channel":"beta","visible":true}`,
 		`{"client_version":"0.1.18","channel":"beta","visible":true,"extra":1}`,
@@ -162,12 +172,16 @@ func TestOePotoBarReleaseAppearsInEvents(t *testing.T) {
 	if got := store.Events().OePotoBarRelease; got == nil || *got != release {
 		t.Fatalf("release = %+v", got)
 	}
+	store.ObserveOePotoBarServers(7)
+	if got := store.Events().OePotoBarServersRevision; got != 7 {
+		t.Fatalf("server directory revision = %d", got)
+	}
 }
 
 // Mixed rosters reach the API with both arrays, and UUID matches come back separately.
 func TestOePotoBarLookupPassesUUIDsThrough(t *testing.T) {
 	uuid := "00112233-4455-6677-8899-aabbccddeeff"
-	api := &fakeOePotoBarAPI{lookups: make(chan []string, 1), uuidLookups: make(chan []string, 1), uuidAnswer: []string{uuid}}
+	api := &fakeOePotoBarAPI{lookups: make(chan []string, 1), uuidLookups: make(chan []string, 1), uuidAnswer: []string{uuid}, contributors: []string{uuid}, unverified: []string{uuid}}
 	dir, _ := startOePotoBarControl(t, api)
 	payload := exchange(t, dir, []byte(`{"jsonrpc":"2.0","id":1,"method":"oepotobar_lookup.v1","params":{"xuids":["11"],"uuids":["`+uuid+`"]}}`))
 	var answer struct {
@@ -176,6 +190,12 @@ func TestOePotoBarLookupPassesUUIDsThrough(t *testing.T) {
 	if err := json.Unmarshal(payload, &answer); err != nil || len(answer.Result.OePotoBarUUIDs) != 1 || answer.Result.OePotoBarUUIDs[0] != uuid ||
 		len(answer.Result.ResolvedUUIDs) != 1 || answer.Result.ResolvedUUIDs[0] != uuid || len(answer.Result.Resolved) != 1 {
 		t.Fatalf("lookup: %s", payload)
+	}
+	if len(answer.Result.Contributors) != 1 || answer.Result.Contributors[0] != uuid {
+		t.Fatalf("contributors: %s", payload)
+	}
+	if len(answer.Result.Unverified) != 1 || answer.Result.Unverified[0] != uuid {
+		t.Fatalf("unverified: %s", payload)
 	}
 	if got := <-api.lookups; len(got) != 1 || got[0] != "11" {
 		t.Fatalf("forwarded XUIDs %v", got)

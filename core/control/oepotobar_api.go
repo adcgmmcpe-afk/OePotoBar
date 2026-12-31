@@ -36,6 +36,8 @@ type oepotobarLookupResultV1 struct {
 	SchemaVersion  uint32   `json:"schema_version"`
 	OePotoBar      []string `json:"oepotobar"`
 	OePotoBarUUIDs []string `json:"oepotobar_uuids"`
+	Contributors   []string `json:"contributors"`
+	Unverified     []string `json:"unverified"`
 	CacheTTLMS     int64    `json:"cache_ttl_ms"`
 	Resolved       []string `json:"resolved"`
 	ResolvedUUIDs  []string `json:"resolved_uuids"`
@@ -55,13 +57,20 @@ func (store *Store) ObserveOePotoBarRelease(release OePotoBarReleaseV1) {
 	store.mu.Unlock()
 }
 
+// ObserveOePotoBarServers publishes the newest announced server directory revision to events.v1.
+func (store *Store) ObserveOePotoBarServers(revision uint64) {
+	store.mu.Lock()
+	store.oepotobarServers = revision
+	store.mu.Unlock()
+}
+
 func (server *Server) oepotobarAPI() OePotoBarAPI {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	return server.oepotobar
 }
 
-// serveOePotoBarAPI applies the client's version, channel and visibility without waiting for the network.
+// serveOePotoBarAPI applies the client's identity, visibility and played server without waiting for the network.
 func (server *Server) serveOePotoBarAPI(conn net.Conn, id uint64, raw json.RawMessage) error {
 	reply := responseWriter{server: server, conn: conn, id: id}
 	var params struct {
@@ -69,11 +78,13 @@ func (server *Server) serveOePotoBarAPI(conn net.Conn, id uint64, raw json.RawMe
 		ClientBuild   uint64  `json:"client_build"`
 		Channel       *string `json:"channel"`
 		Visible       *bool   `json:"visible"`
+		Server        string  `json:"server"`
+		Placed        bool    `json:"placed"`
 	}
 	if !decodeStrict(raw, &params) || params.ClientVersion == nil || params.Channel == nil || params.Visible == nil {
 		return reply.invalid()
 	}
-	config := oepotobarapi.Config{ClientVersion: *params.ClientVersion, ClientBuild: params.ClientBuild, Channel: *params.Channel, Visible: *params.Visible}
+	config := oepotobarapi.Config{ClientVersion: *params.ClientVersion, ClientBuild: params.ClientBuild, Channel: *params.Channel, Visible: *params.Visible, Server: params.Server, Placed: params.Placed}
 	if !config.Valid() {
 		return reply.invalid()
 	}
@@ -124,7 +135,13 @@ func (server *Server) serveOePotoBarLookup(conn net.Conn, id uint64, raw json.Ra
 	if found.OePotoBarUUIDs == nil {
 		found.OePotoBarUUIDs = []string{}
 	}
-	return reply.ok(oepotobarLookupResultV1{SchemaVersion: 1, OePotoBar: found.OePotoBar, OePotoBarUUIDs: found.OePotoBarUUIDs, CacheTTLMS: api.CacheTTLMS(), Resolved: batch, ResolvedUUIDs: uuidBatch})
+	if found.Contributors == nil {
+		found.Contributors = []string{}
+	}
+	if found.Unverified == nil {
+		found.Unverified = []string{}
+	}
+	return reply.ok(oepotobarLookupResultV1{SchemaVersion: 1, OePotoBar: found.OePotoBar, OePotoBarUUIDs: found.OePotoBarUUIDs, Contributors: found.Contributors, Unverified: found.Unverified, CacheTTLMS: api.CacheTTLMS(), Resolved: batch, ResolvedUUIDs: uuidBatch})
 }
 
 // decodeStrict decodes exactly one object with no unknown fields.

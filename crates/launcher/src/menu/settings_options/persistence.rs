@@ -63,6 +63,10 @@ impl SettingsOptions {
         if saved.schema < 3 {
             saved.keep_platform_render_resolution();
         }
+        if let Some(choice) = saved.values.get_mut(SettingId::Vsync.name()) {
+            // Clamping to the last choice would turn the retired Off (no tearing) into On.
+            *choice = render_api::VsyncMode::from_value(*choice) as i32;
+        }
         saved.favorites.retain_known();
         let mut validated = Self {
             favorites: std::mem::take(&mut saved.favorites),
@@ -75,10 +79,19 @@ impl SettingsOptions {
             if let Some(value) = saved.values.get(option.name) {
                 if matches!(
                     option.id,
-                    SettingId::MaxFramerate | SettingId::GraphicsApi | SettingId::FarTerrain
+                    SettingId::MaxFramerate
+                        | SettingId::GraphicsApi
+                        | SettingId::FarTerrain
+                        | SettingId::Reflex
                 ) && !(option.min..=option.max).contains(value)
                 {
-                    // Clamping would pick one FPS, a graphics API or a far mode the user never chose.
+                    // Clamping could enable a mode the player never chose.
+                    continue;
+                }
+                // Only slider input snaps to the nearest stop.
+                if option.id == SettingId::Msaa
+                    && !ui::ANTI_ALIASING_SAMPLE_COUNTS.contains(&(*value as u32))
+                {
                     continue;
                 }
                 if option.id == SettingId::RenderDistance && *value == 4 {
@@ -98,6 +111,9 @@ impl SettingsOptions {
         for slot in 0..super::COMMAND_MACRO_COUNT {
             validated.set_macro_command(slot, saved.macro_command(slot));
         }
+        if let Some(slots) = saved.emote_slots() {
+            validated.set_emote_slots(slots.map(|id| id.map(str::to_owned)));
+        }
         validated.graphics_api_revision = saved.graphics_api_revision;
         validated.keys = saved.keys;
         // A refused control returns its row to the default and keeps the rest of the layout.
@@ -108,9 +124,6 @@ impl SettingsOptions {
         validated.set_touch_layout(saved.touch_layout);
         saved.touch_profiles.validate();
         validated.touch_profiles = saved.touch_profiles;
-        if let Some(slots) = saved.emote_slots {
-            validated.set_emote_slots(slots);
-        }
         if !validated.stored_bindings_valid() {
             validated.keys.clear();
         }
@@ -311,7 +324,7 @@ mod persistence_tests {
         let path = root.join(SETTINGS_FILE);
         let mut options = SettingsOptions::default();
         options.toggle_favorite(SettingId::GuiScale);
-        options.reset_group(SettingsGroup::Video);
+        options.reset_group(SettingsGroup::VIDEO);
         options.save(&path).unwrap();
         let mut legacy = serde_json::to_value(SettingsOptions::default()).unwrap();
         legacy["values"][SettingId::Gamma.name()] = 80.into();

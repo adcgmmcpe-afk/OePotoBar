@@ -18,6 +18,7 @@ mod visibility;
 pub(crate) use visibility::{take_memo_hits, without_memo};
 
 use motion_endpoint::{MotionEndpoint, MotionEndpointState};
+pub use schedule::PacedSample;
 pub use schedule::lod::{AnimationLod, AnimationWork};
 
 /// Completed slices stay borrowed; sampled layers own only their frame's changed pose data.
@@ -220,12 +221,20 @@ impl<'a> ActorRenderFrame<'a> {
             .and_then(|lifetime| self.store.rigs.get(lifetime))
     }
 
-    /// Returns the authored union of all body choices, including inactive controller branches.
+    /// Returns the conservative union of all body choices, including inactive controller branches.
     pub fn body_geometry_bounds(&self, runtime_id: u64) -> Option<assets::SkinGeometryBounds> {
-        self.body_state(runtime_id)
-            .filter(|state| state.initialized)?
-            .layer_models
-            .bounds
+        let state = self
+            .body_state(runtime_id)
+            .filter(|state| state.initialized)?;
+        let union = state.layer_models.bounds?;
+        if union.rest_only
+            && (!state.server_animations.is_empty()
+                || state.current != state.rest
+                || state.previous != state.rest)
+        {
+            return None;
+        }
+        Some(union.bounds)
     }
 
     /// Whether any controller branch can replace the base mesh, including frame selections.
@@ -450,6 +459,12 @@ impl<'a> ActorRenderFrame<'a> {
         layers
     }
 
+    /// Borrows a completed body sample without evaluating it or reserving more frame budget.
+    #[must_use]
+    pub fn sampled_layers(&self, runtime_id: u64) -> Option<&SharedRenderLayers<'a>> {
+        self.sampled_layers.get(&runtime_id)?.as_ref()
+    }
+
     /// Samples the native body and its persona skeletons once under the same frame budget; every
     /// caller shares that sample.
     pub fn layers_with_skin(&mut self, runtime_id: u64) -> Option<SharedRenderLayers<'a>> {
@@ -485,6 +500,10 @@ pub(crate) struct FrameSamplingCache {
     current: evaluation::variables::frame::FrameVariables,
     layers: render::cache::RenderCache,
     compositions: composition::Compositions,
+    mask: Vec<[u8; 3]>,
+    mapped: Vec<tick::WeightedClip>,
+    /// Whether completed layers read live frame inputs, indexed by idle or moving.
+    layer_dependencies: [Option<bool>; 2],
     retained: Option<retained::Sample>,
     visibility: Option<visibility::Plan>,
     /// Survives ticks, so a held actor still wakes when its state changes.
@@ -493,15 +512,11 @@ pub(crate) struct FrameSamplingCache {
 
 impl FrameSamplingCache {
     /// A tick replaces frozen inputs while preserving storage and immutable expression plans.
-    fn rebase(
-        &mut self,
-        current: &MolangVariables,
-        previous: &MolangVariables,
-        sampling: Option<&motion_sampling::MotionSampling>,
-    ) {
-        self.variables.rebase(current);
-        self.current.rebase(current);
-        self.previous.rebase(previous);
+    fn rebase(&mut self, sampling: Option<&motion_sampling::MotionSampling>) {
+        self.layer_dependencies = [None; 2];
+        self.variables.rebase();
+        self.current.rebase();
+        self.previous.rebase();
         if let Some(sampling) = sampling {
             if let Some(retained) = &mut self.retained {
                 retained.rebase(sampling.frame_queries());
@@ -583,11 +598,7 @@ impl FrameState {
         self.swelling[0] = self.swelling[1];
         if let Some(previous) = self.previous_motion.as_mut() {
             previous.clone_from(&self.motion);
-            self.cache
-                .get_mut()
-                .unwrap()
-                .previous
-                .rebase(&previous.variables);
+            self.cache.get_mut().unwrap().previous.rebase();
         }
         for poses in self
             .motion_poses
@@ -678,15 +689,10 @@ pub(super) fn carry_motion_history(
             advance,
         );
     }
-    next.cache.get_mut().unwrap().rebase(
-        &next.motion.variables,
-        &next
-            .previous_motion
-            .as_ref()
-            .unwrap_or(&next.motion)
-            .variables,
-        next.motion.sampling.as_deref(),
-    );
+    next.cache
+        .get_mut()
+        .unwrap()
+        .rebase(next.motion.sampling.as_deref());
 }
 
 impl MotionPoses {

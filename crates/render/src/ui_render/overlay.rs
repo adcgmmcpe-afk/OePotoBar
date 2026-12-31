@@ -519,12 +519,15 @@ pub(crate) fn ui_overlay(
         context,
         world,
     );
+    let scene = world.get::<crate::scene_target::SceneTarget>(view_entity);
+    let upscale = scene.and_then(|scene| scene.upscale_output());
     if native.is_some_and(NativeUiTarget::is_available) {
         crate::scene_target::ensure_resolved(world, view_entity, context);
     }
     // Keep screen UI reachable in the reduced view if native composition is unavailable.
     let native = native.filter(|native| {
-        UiTarget::new(target, Some(native)).is_native() && native.seed(world, context, target)
+        native.is_available()
+            && native.seed(world, context, target, upscale.map(|output| &output.linear))
     });
     let target = UiTarget::new(target, native);
     let output_extent = if target.is_native() {
@@ -615,9 +618,7 @@ pub(crate) fn ui_overlay(
         .filter(|input| Some(input.revision) == gpu.accepted_revision);
     let profile = world.get_resource::<super::profile::UiProfile>();
     // Leading inverts can draw in order on the acquired scene without an intermediate layer.
-    let direct = world
-        .get::<crate::scene_target::SceneTarget>(view_entity)
-        .and_then(|scene| scene.direct_output());
+    let direct = scene.and_then(|scene| scene.hud_output(native.is_some()));
     let postponed = if direct.is_some() {
         None
     } else {
@@ -712,18 +713,17 @@ pub(crate) fn ui_overlay(
         let proposed = match (content.as_ref(), publication.as_ref()) {
             _ if profile.is_some_and(|profile| profile.baseline_replay) => UiDamage::Full,
             _ if held.is_some() => animation,
-            (Some(content), Some(input)) => raster.damage(content, input).union(animation),
+            (Some(content), Some(input)) => raster
+                .damage(content, input, gpu.uploads.patch.as_ref())
+                .union(animation),
             _ => UiDamage::Full,
         }
         .for_projection(output_extent.is_none());
         let damage = super::layer::damage_for_passes(
             proposed,
-            layered.first().map(|(_, batch, _)| *batch),
+            layered.iter().map(|(_, batch, _)| *batch),
             layer_draw.clear.is_some(),
-            !matches!(proposed, UiDamage::Rect(_))
-                || layered
-                    .iter()
-                    .all(|(_, batch, _)| layer_draw.pipeline(batch).is_some()),
+            |batch| layer_draw.pipeline(batch).is_some(),
         );
         if let Some(profile) = profile.filter(|_| !layered.is_empty()) {
             profile.record_layer(

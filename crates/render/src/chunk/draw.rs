@@ -68,9 +68,7 @@ pub(in crate::chunk) fn queue_chunks(
         .profiler
         .as_deref()
         .map(|profiler| profiler.time(RuntimeStage::OpaqueDiagnostics));
-    let resident_models =
-        retained.resident_models(&changes, || summarize_model_workload(allocations.iter()));
-    model_workload.begin_frame(resident_models);
+    model_workload.begin_frame(retained.resident_models());
     drop(diagnostic_timer);
     let draw_mode = select_chunk_draw_mode(
         render_adapter.get_downlevel_capabilities().flags,
@@ -154,11 +152,7 @@ pub(in crate::chunk) fn queue_chunks(
                 }),
             arena.allocations.iter().map(|(&entity, allocation)| {
                 (
-                    FrameAllocationIdentity {
-                        entity,
-                        key: allocation.gpu.key,
-                        generation: allocation.gpu.generation,
-                    },
+                    allocation.gpu.frame_identity(entity),
                     allocation.expected_streams(),
                 )
             }),
@@ -244,7 +238,7 @@ pub(in crate::chunk) fn queue_chunks(
             continue;
         };
 
-        let lists = retained.refresh_view(
+        let (lists, models) = retained.refresh_view(
             view_entity,
             visible_entities.get::<ChunkRenderInstance>(),
             &changes,
@@ -254,19 +248,11 @@ pub(in crate::chunk) fn queue_chunks(
             .profiler
             .as_deref()
             .map(|profiler| profiler.time(RuntimeStage::OpaqueDiagnostics));
-        let visible_models = lists.visible_models(|source| {
-            summarize_model_workload(source.iter().filter_map(|(render_entity, _)| {
-                let allocation = allocations.get(*render_entity).ok()?;
-                drawable_allocation_identity(
-                    frame_probe,
-                    *render_entity,
-                    allocation,
-                    biome_tints.table_identity(),
-                )?;
-                Some(allocation)
-            }))
-        });
-        model_workload.record_visible(visible_models);
+        model_workload.record_visible(lists.visible_models(
+            models,
+            frame_probe,
+            biome_tints.table_identity(),
+        ));
         drop(diagnostic_timer);
         let admit = |entity: Entity, main: MainEntity| {
             let allocation = allocations.get(entity).ok()?;
@@ -284,7 +270,7 @@ pub(in crate::chunk) fn queue_chunks(
         if gpu_cull_view == Some(view_entity) {
             let raster = gpu_culling.raster_enabled();
             if raster {
-                lists.drawable(admit);
+                lists.drawable(&changes, admit);
                 let sorted =
                     refresh_indirect_batches(lists, &mut indirect_batch_sets, view_entity, view);
                 gpu_culling.set_raster_orders(lists.cull_orders(), &allocations);
@@ -354,7 +340,7 @@ pub(in crate::chunk) fn queue_chunks(
                 .profiler
                 .as_deref()
                 .map(|profiler| profiler.time(RuntimeStage::OpaqueBatchPlanning));
-            if lists.drawable(admit).is_empty() {
+            if lists.drawable(&changes, admit).is_empty() {
                 continue;
             }
             let sorted =
@@ -430,7 +416,7 @@ pub(in crate::chunk) fn queue_chunks(
 
         let use_units = !probing && !units.disabled && pipeline.unit_supported;
         if use_units {
-            lists.drawable(admit);
+            lists.drawable(&changes, admit);
             let sources = lists.units(&allocations, &changes);
             let draws =
                 [
@@ -471,7 +457,7 @@ pub(in crate::chunk) fn queue_chunks(
             if terrain_pass.is_some()
                 && let Some(frame) = gpu_culling.direct_frame()
             {
-                for terrain in lists.drawable(admit) {
+                for terrain in lists.drawable(&changes, admit) {
                     frame.push(terrain.entity, terrain.solid);
                 }
             }
@@ -515,7 +501,7 @@ pub(in crate::chunk) fn queue_chunks(
         } else {
             None
         };
-        for terrain in lists.drawable(admit) {
+        for terrain in lists.drawable(&changes, admit) {
             let (render_entity, main_entity) = (terrain.entity, terrain.main);
             if terrain_pass.is_some()
                 && let Some(frame) = gpu_culling.direct_frame()
@@ -595,28 +581,28 @@ fn refresh_indirect_batches(
     view: &ExtractedView,
 ) -> bool {
     let requeue = !sets.p0().0.contains_key(&view_entity);
-    let update = lists.indirect_lists(
-        view.world_from_view.to_matrix(),
-        &view.rangefinder3d(),
-        requeue,
-    );
+    let update = lists.indirect_lists(view.world_from_view.translation(), requeue);
     let sorted = update.sorted;
     if let Some(visible) = update.visible {
         sets.p1()
             .0
-            .insert(view_entity, ChunkIndirectBatch::new(visible.clone()));
-        sets.p2()
-            .0
-            .insert(view_entity, ChunkIndirectBatch::new(visible));
+            .entry(view_entity)
+            .or_default()
+            .queue(Arc::clone(&visible));
+        sets.p2().0.entry(view_entity).or_default().queue(visible);
     }
     if let Some(cubes) = update.cubes {
         sets.p0()
             .0
-            .insert(view_entity, ChunkIndirectBatch::new(cubes.clone()));
-        sets.p3().0.insert(
-            view_entity,
-            pipeline::solid::ChunkSolidIndirectBatch::new(cubes),
-        );
+            .entry(view_entity)
+            .or_default()
+            .queue(Arc::clone(&cubes));
+        sets.p3()
+            .0
+            .entry(view_entity)
+            .or_default()
+            .cubes
+            .queue(cubes);
     }
     if let Some(solid) = sets.p3().0.get_mut(&view_entity) {
         solid.camera = pipeline::solid::solid_cull_camera(view);
@@ -643,20 +629,24 @@ pub(in crate::chunk) fn queue_transparent_chunks(
     mut pipeline: ResMut<ChunkPipeline>,
     mut transparent_phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     draw_functions: Res<DrawFunctions<Transparent3d>>,
-    (render_adapter, adapter_info, render_device, render_queue): (
+    (render_adapter, adapter_info, render_device): (
         Res<RenderAdapter>,
         Res<RenderAdapterInfo>,
         Res<RenderDevice>,
-        Res<RenderQueue>,
     ),
     views: Query<ChunkViewQuery>,
     allocations: Query<&GpuChunkAllocation>,
-    runtime: Res<TransparentSortRuntime>,
+    mut runtime: ResMut<TransparentSortRuntime>,
     instances: Query<&ChunkRenderInstance>,
     model_runtime: Res<TransparentModelSortRuntime>,
     texture_assets: Res<ChunkTextureAssets>,
     visible: Res<VisibleTransparentChunks>,
-    mut mixed: ResMut<crate::chunk::transparent::mixed::MixedTerrainRuntime>,
+    (mut mixed, render_queue, mut budget, metrics): (
+        ResMut<crate::chunk::transparent::mixed::MixedTerrainRuntime>,
+        Res<RenderQueue>,
+        ResMut<TransparentUploadBudget>,
+        Res<render_scene::TransparentSortMetrics>,
+    ),
     (arena, mut unsorted, mut merged, pack): (
         Res<ChunkGpuArena>,
         Local<UnsortedWaterDiagnostics>,
@@ -666,6 +656,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
     profiler: Option<Res<RuntimeStageProfiler>>,
 ) {
     use crate::chunk::transparent::mixed::DrawMixedTerrainCommands;
+    use crate::chunk::transparent::visible_order::WaterKeyCursor;
     mixed.begin_frame();
     let _timer = profiler
         .as_deref()
@@ -706,16 +697,6 @@ pub(in crate::chunk) fn queue_transparent_chunks(
         else {
             continue;
         };
-        // Compact devices have no storage slot for the batched references.
-        let batched = !pipeline.compact;
-        let mixed_pipeline_id = if batched {
-            let Ok(id) = pipeline.mixed_variants.specialize(&pipeline_cache, key) else {
-                continue;
-            };
-            id
-        } else {
-            pipeline_id
-        };
         debug_assert_eq!(visible.view(), Some(view_entity));
         let models = visible.models();
         // Whether each model draws inside its water group's mixed order instead of alone.
@@ -729,6 +710,8 @@ pub(in crate::chunk) fn queue_transparent_chunks(
             );
         }
         let camera = view.world_from_view.translation();
+        let mut group_cursor = WaterKeyCursor::default();
+        let mut model_cursor = WaterKeyCursor::default();
         for VisibleWater {
             key: water_key,
             entity,
@@ -743,9 +726,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                 .zip(snapshot)
                 .filter(|_| !direct)
                 .and_then(|(groups, committed)| {
-                    let index = groups
-                        .binary_search_by(|group| group.key.cmp(&water_key))
-                        .ok()?;
+                    let index = group_cursor.find(groups, water_key, |group| group.key)?;
                     Some((committed, &groups[index]))
                 });
             let Some((committed, group)) = sorted else {
@@ -767,7 +748,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                 continue;
             };
             // Native deferred water uses layer 2, not ordinary blend layer 3.
-            if let Ok(model_index) = models.binary_search_by_key(&group.key, |model| model.key)
+            if let Some(model_index) = model_cursor.find(models, group.key, |model| model.key)
                 && let Some(&VisibleModel { entity, main, .. }) = models.get(model_index)
                 && let (Ok(instance), Ok(allocation)) =
                     (instances.get(entity), allocations.get(entity))
@@ -781,8 +762,6 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                     &texture_assets,
                     committed,
                     group,
-                    mixed_pipeline_id,
-                    batched,
                 )
             {
                 merged[model_index] = true;
@@ -792,7 +771,7 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                         sorting_info:
                             bevy::core_pipeline::core_3d::TransparentSortingInfo3d::AlwaysOnTop,
                         entity: (entity, main),
-                        pipeline: mixed_pipeline_id,
+                        pipeline: pipeline_id,
                         draw_function: mixed_draw,
                         distance: transparent_model_phase_distance(&rangefinder, group.key),
                         batch_range: 0..1,
@@ -850,8 +829,22 @@ pub(in crate::chunk) fn queue_transparent_chunks(
                 },
             );
         }
+        if mixed.has_fragmented_draws()
+            && let Ok(id) = pipeline.mixed_variants.specialize(&pipeline_cache, key)
+            && pipeline_cache.get_render_pipeline(id).is_some()
+        {
+            mixed.batch(
+                &mut runtime.state,
+                &arena,
+                id,
+                &mut budget,
+                &metrics,
+                &render_device,
+                &render_queue,
+            );
+        }
     }
-    mixed.finish_frame(&render_device, &render_queue);
+    mixed.finish_frame();
     unsorted.finish_frame();
 }
 

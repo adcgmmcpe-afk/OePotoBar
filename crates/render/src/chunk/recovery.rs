@@ -76,7 +76,6 @@ pub(in crate::chunk) fn begin_recovery(world: &mut World) {
     if arena.tint_cache.release_for_required_storage() {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
     }
     let arena = world.resource::<ChunkGpuArena>();
@@ -140,11 +139,6 @@ pub(in crate::chunk) fn begin_recovery(world: &mut World) {
     world
         .resource_mut::<TransparentModelSortRuntime>()
         .next_generation = next_generation;
-    if let Some(mut mixed) =
-        world.get_resource_mut::<crate::chunk::transparent::mixed::MixedTerrainRuntime>()
-    {
-        *mixed = default();
-    }
     *world.resource_mut::<TransparentRetirementFence>() = default();
     *world.resource_mut::<TransparentPresentationFence>() = default();
     if let Some(mut units) = world.get_resource_mut::<pipeline::units::TerrainUnitBatches>() {
@@ -196,7 +190,6 @@ pub(in crate::chunk) fn finish_publication(world: &mut World) {
     let mut arena = world.resource_mut::<ChunkGpuArena>();
     arena.bind_group = None;
     arena.transparent_bind_group = None;
-    arena.transparent_mixed_bind_group = None;
     gpu_cull::publication::suppress_publication(world);
     crate::far_terrain::suppress_publication(world);
     if let Some(mut geometry) =
@@ -210,8 +203,9 @@ impl ChunkGpuArena {
     /// Reuses physical buffers after all previous frame commands have been submitted.
     fn invalidate_publication(&mut self) {
         if !self.allocations.is_empty() || self.migration.is_some() {
-            self.growth_blocked = false;
+            self.growth.speculative_blocked = false;
         }
+        self.growth.reset_minimum();
         self.allocations.clear();
         self.transparent_liquids = default();
         self.transparent_model_changes = TransparentModelResidentChanges::all_changed();
@@ -232,7 +226,6 @@ impl ChunkGpuArena {
         self.uploaded_indirect_bytes.clear();
         self.bind_group = None;
         self.transparent_bind_group = None;
-        self.transparent_mixed_bind_group = None;
         self.bind_group_buffers = None;
     }
 }

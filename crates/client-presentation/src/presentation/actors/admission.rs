@@ -108,24 +108,27 @@ pub fn rig_may_be_visible(
     super::rig_with_equipment_may_be_visible(rig, actor, partial_tick, view, frame, false, occluded)
 }
 
-/// An unknown controller choice or persona box defers rejection until the actual draw.
+/// A default frustum box cannot prove terrain coverage. A known union can, even for an empty base.
 pub(super) fn layered_culling_bounds(
     rig: &actor_animation::ActorRigSnapshot<'_>,
     actor: &client_world::ActorSnapshot,
     frame: Option<&actor_animation::ActorRenderFrame<'_>>,
-) -> Option<assets::SkinGeometryBounds> {
-    let bounds = if rig_may_replace_geometry(rig, frame) {
-        if !matches!(actor.kind, protocol::ActorKind::Entity { .. }) || rig.skin_geometry.is_some()
-        {
-            return None;
+) -> Option<(assets::SkinGeometryBounds, bool)> {
+    let (bounds, measured) = if rig_may_replace_geometry(rig, frame) {
+        let mut union = frame?.body_geometry_bounds(rig.actor.runtime_id)?;
+        // A runtime skin can draw beside every controller model, including the base.
+        if matches!(actor.kind, protocol::ActorKind::Player { .. }) || rig.skin_geometry.is_some() {
+            union = union.union(rig.visible_bounds()?);
         }
-        frame?.body_geometry_bounds(rig.actor.runtime_id)?
+        (union, true)
     } else {
-        rig.culling_bounds()
+        let authored = rig.visible_bounds();
+        (authored.unwrap_or_default(), authored.is_some())
     };
-    rig.skin_layers.iter().try_fold(bounds, |bounds, layer| {
+    let bounds = rig.skin_layers.iter().try_fold(bounds, |bounds, layer| {
         Some(bounds.union(layer.geometry.visible_bounds?))
-    })
+    })?;
+    Some((bounds, measured))
 }
 
 /// Reads cached geometry choices without evaluating controllers or spending their frame budget.

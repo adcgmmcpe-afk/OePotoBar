@@ -32,31 +32,45 @@ fn only_inverts_before_the_alpha_layer_can_draw_in_place() {
 fn seven_of_twenty_occupied_tiles_is_the_sparse_limit() {
     let mut tiles = UiTiles::EMPTY;
     tiles.mark(UiScissor::new(0, 0, 7 * 64, 64));
-    assert_eq!(tiles.sparse_instances([640, 128]), Some(20));
+    assert_eq!(tiles.sparse_spans([640, 128]), Some(vec![[0, 7, 0, 0]]));
     tiles.mark(UiScissor::new(0, 64, 1, 1));
-    assert_eq!(tiles.sparse_instances([640, 128]), None);
+    assert_eq!(tiles.sparse_spans([640, 128]), None);
+}
+
+#[test]
+fn adjacent_tiles_across_the_word_boundary_share_a_span_without_bridging_gaps() {
+    let mut tiles = UiTiles::EMPTY;
+    tiles.mark(UiScissor::new(31 * 64, 0, 3 * 64, 64));
+    tiles.mark(UiScissor::new(63 * 64, 0, 1, 1));
+    tiles.mark(UiScissor::new(0, 64, 4096, 1));
+    assert_eq!(
+        tiles.sparse_spans([4096, 256]).unwrap(),
+        [[31, 34, 0, 0], [63, 64, 0, 0], [0, 64, 1, 0]]
+    );
 }
 
 #[test]
 fn zero_occupancy_skips_the_draw_only_for_supported_extents() {
-    assert_eq!(UiTiles::EMPTY.sparse_instances([4096; 2]), Some(0));
+    assert_eq!(UiTiles::EMPTY.sparse_spans([4096; 2]), Some(vec![]));
     for size in [[0, 1], [1, 0], [4097, 1], [1, 4097]] {
-        assert_eq!(UiTiles::EMPTY.sparse_instances(size), None);
+        assert_eq!(UiTiles::EMPTY.sparse_spans(size), None);
     }
-    assert_eq!(UiTiles::FULL.sparse_instances([4096; 2]), None);
+    assert_eq!(UiTiles::FULL.sparse_spans([4096; 2]), None);
 }
 
 #[test]
 fn empty_hud_reuses_the_acquired_texture_without_a_pipeline() {
     for format in render_scene::SCENE_FORMATS
         .into_iter()
-        .filter(TextureFormat::is_srgb)
+        .filter(TextureFormat::has_srgb_suffix)
     {
-        check_empty_hud(format);
+        let raw = format.remove_srgb_suffix();
+        check_empty_hud(raw, format);
+        check_empty_hud(format, raw);
     }
 }
 
-fn check_empty_hud(format: TextureFormat) {
+fn check_empty_hud(format: TextureFormat, alternate: TextureFormat) {
     let mut world = super::super::super::ordered_command_tests::binding_world();
     let device = world.resource::<RenderDevice>();
     let size = Extent3d {
@@ -71,12 +85,13 @@ fn check_empty_hud(format: TextureFormat) {
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: format.remove_srgb_suffix(),
+        format,
         usage: TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[format],
+        texture_binding_view_dimension: None,
+        view_formats: &[alternate],
     });
     let view = output.create_view(&TextureViewDescriptor {
-        format: Some(format),
+        format: Some(format.add_srgb_suffix()),
         ..default()
     });
     let entity = world.spawn(frame_layer(&retained, true)).id();
@@ -98,7 +113,7 @@ fn occupied_tiles_blend_encoded_premultiplied_bytes_at_partial_edges() {
     };
     for format in render_scene::SCENE_FORMATS
         .into_iter()
-        .filter(TextureFormat::is_srgb)
+        .filter(TextureFormat::has_srgb_suffix)
     {
         check_occupied_tiles(&gpu, format.remove_srgb_suffix());
     }
@@ -126,6 +141,7 @@ fn check_occupied_tiles(gpu: &crate::gpu_snapshot::Gpu, format: TextureFormat) {
                 dimension: TextureDimension::D2,
                 format,
                 usage,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
@@ -148,8 +164,17 @@ fn check_occupied_tiles(gpu: &crate::gpu_snapshot::Gpu, format: TextureFormat) {
     let mut tiles = UiTiles::EMPTY;
     tiles.mark(UiScissor::new(0, 0, 1, 1));
     tiles.mark(UiScissor::new(192, 64, 1, 1));
-    let instances = tiles.sparse_instances([size.width, size.height]).unwrap();
-    let mask = gpu.words(bytemuck::cast_slice(tiles.bytes()), BufferUsages::UNIFORM);
+    let spans = tiles.sparse_spans([size.width, size.height]).unwrap();
+    let instances = spans.len() as u32;
+    let mut data = tiles.bytes().to_vec();
+    data.extend_from_slice(bytemuck::cast_slice(&spans));
+    let vertices = gpu
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &data,
+            usage: BufferUsages::VERTEX | BufferUsages::UNIFORM,
+        });
     let descriptor = tile_pipeline(BindGroupLayoutDescriptor::new("HUD", &[]), format);
     let fragment = descriptor.fragment.unwrap();
     let module = gpu
@@ -167,7 +192,11 @@ fn check_occupied_tiles(gpu: &crate::gpu_snapshot::Gpu, format: TextureFormat) {
                 module: &module,
                 entry_point: descriptor.vertex.entry_point.as_deref(),
                 compilation_options: default(),
-                buffers: &[],
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: descriptor.vertex.buffers[0].array_stride,
+                    step_mode: descriptor.vertex.buffers[0].step_mode,
+                    attributes: &descriptor.vertex.buffers[0].attributes,
+                })],
             },
             primitive: descriptor.primitive,
             depth_stencil: None,
@@ -184,16 +213,10 @@ fn check_occupied_tiles(gpu: &crate::gpu_snapshot::Gpu, format: TextureFormat) {
     let binding = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&layer),
-            },
-            wgpu::BindGroupEntry {
-                binding: TILE_BINDING,
-                resource: mask.as_entire_binding(),
-            },
-        ],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&layer),
+        }],
     });
     let mut encoder = gpu.device.create_command_encoder(&default());
     {
@@ -211,6 +234,7 @@ fn check_occupied_tiles(gpu: &crate::gpu_snapshot::Gpu, format: TextureFormat) {
         });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &binding, &[]);
+        pass.set_vertex_buffer(0, vertices.slice(size_of::<UiTiles>() as u64..));
         pass.draw(0..4, 0..instances);
     }
     gpu.queue.submit([encoder.finish()]);

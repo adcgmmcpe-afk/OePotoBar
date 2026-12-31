@@ -254,16 +254,6 @@ fn control_effects_are_exposed_only_after_older_heavy_sequence_commits_in_fifo_o
         controls.as_slice(),
         [
             super::CommittedControlEvent::MovePlayer { sequence: 2, .. },
-            super::CommittedControlEvent::LocalMovementFlags {
-                sequence: 3,
-                replacement: true,
-                ..
-            },
-            super::CommittedControlEvent::LocalMovementSpeed {
-                sequence: 3,
-                dimension: 1,
-                ..
-            },
             super::CommittedControlEvent::ChangeDimension { sequence: 3, .. },
         ]
     ));
@@ -291,7 +281,7 @@ fn control_effects_are_exposed_only_after_older_heavy_sequence_commits_in_fifo_o
                 sequence: 3,
                 change,
                 resolved: super::server_position::ResolvedServerPosition {
-                    position: change.position,
+                    position: [8.0, 80.0 + protocol::PLAYER_NETWORK_OFFSET, 9.0],
                     surface_anchor: None,
                 },
             },

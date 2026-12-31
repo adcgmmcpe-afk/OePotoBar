@@ -100,7 +100,7 @@ fn tiles_round_outward_then_apply_half_open_scissors() {
     let mut clipped = UiTiles::EMPTY;
     clipped.0[1] = 2_u64.to_le();
     assert_eq!(UiTiles::coverage(&input), clipped);
-    assert_eq!(clipped.sparse_instances([129, 65]), Some(6));
+    assert_eq!(clipped.sparse_spans([129, 65]), Some(vec![[1, 2, 1, 0]]));
     assert_eq!(
         UiTiles::coverage(&moved(&input, [-256.0; 2])),
         UiTiles::EMPTY
@@ -127,7 +127,7 @@ fn tile_words_keep_distant_quads_separate_and_clip_partial_screen_edges() {
     assert_eq!(UiTiles::coverage(&input), expected);
     let corner = hud_quad([4095.0, 4095.0, 4200.0, 4200.0], [4096; 2]);
     let mask = UiTiles::coverage(&corner);
-    assert_eq!(mask.sparse_instances([4096; 2]), Some(4096));
+    assert_eq!(mask.sparse_spans([4096; 2]), Some(vec![[63, 64, 63, 0]]));
     assert_eq!(mask.bytes().last(), Some(&0x80));
     assert_eq!(mask.bytes().iter().filter(|&&b| b != 0).count(), 1);
 }
@@ -254,6 +254,7 @@ fn empty_crosshair_hud_and_overlay_composites_match_unmasked_pixels() {
                     dimension: wgpu::TextureDimension::D2,
                     format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    texture_binding_view_dimension: None,
                     view_formats: &[],
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
@@ -992,4 +993,25 @@ fn compact_model_glint_damages_rounded_edges() {
         assert!(rect.x <= 4096 && rect.y <= 4096);
         assert!(rect.x + rect.width >= 4128 && rect.y + rect.height >= 4128);
     }
+}
+
+#[test]
+fn checked_corner_change_covers_both_triangles_and_rejects_stale_layers() {
+    let old = Arc::new(quad());
+    let mut next = (*old).clone();
+    Arc::make_mut(&mut next.vertices)[0].position = [76., 58.];
+    let next = Arc::new(next);
+    let patch = VertexUses::default().patch(&old, &next, std::slice::from_ref(&(0..1)));
+    assert_eq!(patch.between(&old, &next), Some(plan(&old, &next)));
+    assert!(patch.between(&quad(), &next).is_none());
+    let mut tiles = UiTiles::coverage(&old);
+    patch.extend(&mut tiles);
+    let expected = UiTiles::coverage(&next);
+    assert!(
+        tiles
+            .0
+            .iter()
+            .zip(expected.0)
+            .all(|(actual, needed)| (*actual & needed) == needed)
+    );
 }

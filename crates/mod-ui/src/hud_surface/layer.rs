@@ -44,6 +44,7 @@ pub(crate) struct Layer {
     pub replays: Vec<ui_engine::engine::CachedFragment>,
     /// The last projected offset of each projected binding.
     projected: BTreeMap<String, Option<[f64; 2]>>,
+    readers: Option<BTreeMap<String, Readers>>,
     transitions: SurfaceTransitions,
     root: [f64; 2],
 }
@@ -61,6 +62,43 @@ enum RootChange {
     /// The parts drawing these root children.
     Children(Vec<usize>),
     All,
+}
+
+#[derive(Default)]
+struct Readers {
+    parts: BTreeSet<usize>,
+    embeds: BTreeSet<String>,
+}
+
+/// Index direct offsets, floating placements and the generated visibility companions.
+fn readers(parts: &[Part], embedded: &BTreeMap<String, Embedded>) -> BTreeMap<String, Readers> {
+    let mut index = BTreeMap::<String, Readers>::new();
+    let mut visit = |part: &Part, add: &mut dyn FnMut(&mut Readers)| {
+        for name in part
+            .spec
+            .bindings
+            .iter()
+            .chain(part.spec.floating.iter().map(|f| &f.offset))
+        {
+            add(index.entry(name.clone()).or_default());
+            if let Some(base) = name.strip_suffix(ui::mod_panel::PROJECTED_VISIBLE_SUFFIX) {
+                add(index.entry(base.to_owned()).or_default());
+            }
+        }
+    };
+    for (i, part) in parts.iter().enumerate() {
+        visit(part, &mut |r| {
+            r.parts.insert(i);
+        });
+    }
+    for (key, embedded) in embedded {
+        if let Some(part) = &embedded.part {
+            visit(part, &mut |r| {
+                r.embeds.insert(key.clone());
+            });
+        }
+    }
+    index
 }
 
 impl Layer {
@@ -87,6 +125,7 @@ impl Layer {
             moves,
             replays,
             projected: BTreeMap::new(),
+            readers: None,
             transitions: SurfaceTransitions::default(),
             root,
         }
@@ -115,6 +154,7 @@ impl Layer {
         let previous = std::mem::replace(&mut self.surface, surface);
         self.authority = authority;
         if let Some((definitions, affected, change)) = redefined {
+            self.readers = None;
             self.redefine(definitions, &affected, change);
         }
         let unprojected: Vec<String> = previous
@@ -125,6 +165,9 @@ impl Layer {
             .collect();
         for name in &unprojected {
             self.projected.remove(name);
+        }
+        if !unprojected.is_empty() {
+            self.readers = None;
         }
         if !self.settle_floating() {
             return false;
@@ -374,9 +417,9 @@ impl Layer {
         self.root
     }
 
-    /// Whether a transition is still easing a binding.
-    pub fn transitioning(&self) -> bool {
-        self.transitions.active()
+    /// When each binding still easing settles.
+    pub fn ends(&self) -> impl Iterator<Item = f64> + '_ {
+        self.transitions.ends()
     }
 
     /// Advances transitions and follows a changed root size. Whether either changed the layer.
@@ -408,6 +451,15 @@ impl Layer {
         resized | eased
     }
 
+    #[cfg(test)]
+    pub(super) fn projected_parts(&self, name: &str) -> Vec<usize> {
+        self.readers
+            .as_ref()
+            .and_then(|readers| readers.get(name))
+            .map(|readers| readers.parts.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
     /// Projects every projected binding, writing changed offsets and companions into the
     /// parts that read them and moving floating parts. Whether any offset changed.
     pub fn project(
@@ -431,7 +483,14 @@ impl Layer {
             self.projected.insert(name.clone(), offset);
             moved = true;
             let visible = projected_visible_name(name);
-            for (index, part) in self.parts.iter_mut().enumerate() {
+            let index = self
+                .readers
+                .get_or_insert_with(|| readers(&self.parts, &self.embedded));
+            let Some(readers) = index.get(name) else {
+                continue;
+            };
+            for &index in &readers.parts {
+                let part = &mut self.parts[index];
                 if part
                     .spec
                     .floating
@@ -443,12 +502,14 @@ impl Layer {
                     write_projection(part, name, &visible, offset);
                 }
             }
-            for part in self
-                .embedded
-                .values_mut()
-                .filter_map(|embedded| embedded.part.as_mut())
-            {
-                write_projection(part, name, &visible, offset);
+            for key in &readers.embeds {
+                if let Some(part) = self
+                    .embedded
+                    .get_mut(key)
+                    .and_then(|embedded| embedded.part.as_mut())
+                {
+                    write_projection(part, name, &visible, offset);
+                }
             }
         }
         moved
@@ -490,6 +551,7 @@ impl Layer {
                     None
                 }
             };
+            self.readers = None;
             self.embedded.insert(
                 control.to_owned(),
                 Embedded {

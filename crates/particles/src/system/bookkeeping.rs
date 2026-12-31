@@ -14,6 +14,9 @@ pub(super) struct EffectCounts {
 pub(super) struct Bookkeeping {
     effects: HashMap<Box<str>, EffectCounts>,
     live_particles: usize,
+    tick_emitters: usize,
+    bound: usize,
+    attached: usize,
     /// Each indexed emitter keeps its definition alive until removal, even across reloads.
     tinted: HashMap<(usize, [u8; 4]), u64>,
 }
@@ -41,6 +44,21 @@ impl Bookkeeping {
         self.live_particles
     }
 
+    /// Returns the number of retained client actor-tick emitters.
+    pub(super) fn tick_emitters(&self) -> usize {
+        self.tick_emitters
+    }
+
+    /// Bindings stay fixed for an emitter's lifetime, including stopped local-space trails.
+    pub(super) fn has_bound(&self) -> bool {
+        self.bound != 0
+    }
+
+    /// Whether any retained controller attachment may need a fresh actor pose.
+    pub(super) fn has_attachments(&self) -> bool {
+        self.attached != 0
+    }
+
     /// Admits one table entry and its current atlas ownership.
     pub(super) fn insert(&mut self, emitter: &Emitter, atlas: &mut ParticleAtlas) {
         let particles = emitter.particles.len();
@@ -57,6 +75,9 @@ impl Bookkeeping {
             );
         }
         self.live_particles += particles;
+        self.tick_emitters += usize::from(emitter.tick_source.is_some());
+        self.bound += usize::from(emitter.bound.is_some());
+        self.attached += usize::from(emitter.actor_attachment.is_some());
         if protects_placement(emitter) {
             atlas.retain_placement(emitter.texture);
         }
@@ -78,6 +99,9 @@ impl Bookkeeping {
         counts.emitters -= 1;
         counts.particles -= emitter.particles.len();
         self.live_particles -= emitter.particles.len();
+        self.tick_emitters -= usize::from(emitter.tick_source.is_some());
+        self.bound -= usize::from(emitter.bound.is_some());
+        self.attached -= usize::from(emitter.actor_attachment.is_some());
         if counts.emitters == 0 {
             self.effects.remove(identifier);
         }
@@ -118,6 +142,9 @@ impl Bookkeeping {
         self.effects.clear();
         self.tinted.clear();
         self.live_particles = 0;
+        self.tick_emitters = 0;
+        self.bound = 0;
+        self.attached = 0;
         atlas.clear_placements();
     }
 }

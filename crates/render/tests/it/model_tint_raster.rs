@@ -182,6 +182,7 @@ fn atlas(gpu: &Gpu) -> wgpu::TextureView {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let texels = (0..2 * TEXTURE_SIDE * TEXTURE_SIDE)
@@ -454,10 +455,13 @@ fn render_models(gpu: Gpu, cached: bool) {
             crate::material_shader::BIOME_QUERY_TABLES_BINDING,
             query_tables.as_entire_binding(),
         ),
-        (LIGHTMAP, lightmap.as_entire_binding()),
+        (LIGHTMAP, wgpu::BindingResource::TextureView(&lightmap)),
     ]
     .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
-    let cache = gpu.words(&[0; CASE_COUNT * 4], storage | wgpu::BufferUsages::COPY_SRC);
+    let cache = gpu.words(
+        &[0; CASE_COUNT * 4],
+        storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+    );
     let mut cached_bindings = bindings.to_vec();
     if cached {
         let cubes = gpu.words(&[0, 0], storage);
@@ -471,19 +475,21 @@ fn render_models(gpu: Gpu, cached: bool) {
             .collect();
         cube_tint_raster::bake(&gpu, &cache, sources, jobs);
         assert_blend_bits(&gpu, &cache, &bindings);
-        // The cached vertex has no biome lookup, so its inferred layout omits the tables.
-        cached_bindings.retain(|entry| {
-            !matches!(
-                entry.binding,
-                7 | 8 | material_shader::BIOME_QUERY_TABLES_BINDING
-            )
-        });
         cached_bindings.push(wgpu::BindGroupEntry {
             binding: material_shader::TERRAIN_TINT_CACHE_BINDING,
             resource: cache.as_entire_binding(),
         });
     }
     for definitions in [&[][..], &["NATIVE_GAMMA_BLEND"][..]] {
+        if cached && !definitions.is_empty() {
+            let pending: Vec<_> = (1..CASE_COUNT as u32)
+                .step_by(2)
+                .map(|index| [index, 1, index, 1])
+                .collect();
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            crate::tint_bake_plan::clear(&mut encoder, &cache, &pending);
+            gpu.queue.submit([encoder.finish()]);
+        }
         let reference = fixture_source(definitions, !cached);
         let mut flags = definitions.to_vec();
         if cached {

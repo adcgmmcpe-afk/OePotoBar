@@ -348,6 +348,18 @@ pub(super) fn tabs(
     labels: &[(&str, Option<MenuAction>)],
     selected: usize,
 ) -> Result<(), PaintError> {
+    tab_bar(canvas, view, b, labels, selected, false)
+}
+
+/// [`tabs`] whose selected tab keeps keyboard focus when `selected_focus` is set.
+pub(super) fn tab_bar(
+    canvas: &mut Canvas<'_>,
+    view: &MenuView,
+    b: Bounds,
+    labels: &[(&str, Option<MenuAction>)],
+    selected: usize,
+    selected_focus: bool,
+) -> Result<(), PaintError> {
     if labels.is_empty() {
         return Ok(());
     }
@@ -369,14 +381,16 @@ pub(super) fn tabs(
             ),
             mix(BORDER, ACTIVE.border, motion.selected),
         )?;
-        if motion.focus > 0.0 && index != selected {
+        if motion.focus > 0.0 && (index != selected || selected_focus) {
             canvas.ring(cell, opacity(OUTLINE, motion.focus))?;
         }
         canvas.text_centred(label, cell, BODY, NEUTRAL.text, false)?;
-        if index != selected
-            && let Some(action) = action
-        {
-            canvas.hit(*action, cell)?;
+        if let Some(action) = action {
+            if index != selected {
+                canvas.hit(*action, cell)?;
+            } else if selected_focus {
+                canvas.focus_target(*action, cell)?;
+            }
         }
     }
     Ok(())
@@ -385,6 +399,25 @@ pub(super) fn tabs(
 /// The side menu panel with its border.
 pub(super) fn side_menu(canvas: &mut Canvas<'_>, b: Bounds) -> Result<(), PaintError> {
     canvas.shape(b, PANEL_RADIUS, NEUTRAL80.fill, BORDER)
+}
+
+/// `style` shrunk so `label` fits `width` whole, down to 0.6 of its size: the open font runs
+/// wider than vanilla's.
+pub(super) fn fitted(
+    canvas: &mut Canvas<'_>,
+    label: &str,
+    width: f32,
+    style: Type,
+) -> Result<Type, PaintError> {
+    let natural = canvas.measure(label, style)?;
+    Ok(if natural > width {
+        Type {
+            size: style.size * (width / natural * 0.98).max(0.6),
+            ..style
+        }
+    } else {
+        style
+    })
 }
 
 /// A side-menu section label (bottom-aligned caption over a divider); returns its bottom.
@@ -398,16 +431,7 @@ pub(super) fn section_label(
     let pad = canvas.r(1.6);
     let text_top = top + height - canvas.r(0.8) - canvas.r(CAPTION.line);
     let width = span[1] - span[0] - pad * 2.0;
-    // The open font runs wider than vanilla's; shrink a long label to fit whole.
-    let natural = canvas.measure(label, CAPTION)?;
-    let style = if natural > width {
-        Type {
-            size: CAPTION.size * (width / natural * 0.98).max(0.6),
-            ..CAPTION
-        }
-    } else {
-        CAPTION
-    };
+    let style = fitted(canvas, label, width, CAPTION)?;
     canvas.text_line(label, [span[0] + pad, text_top], width, style, TEXT_DIMMER)?;
     divider(canvas, span[0], span[1], top + height - canvas.r(EDGE))?;
     Ok(top + height)

@@ -2,6 +2,34 @@
 use super::*;
 use bevy::render::render_resource::PrimitiveTopology;
 
+impl RetainedLayer {
+    /// Shares one upload lifetime between the fallback mask and the direct draw's spans.
+    pub(super) fn upload_tiles(
+        &mut self,
+        tiles: &UiTiles,
+        uploads: &crate::upload_staging::FrameUploads,
+        profile: Option<&super::super::profile::UiProfile>,
+    ) {
+        let size = self.texture.size();
+        let spans = tiles.sparse_spans([size.width, size.height]);
+        self.sparse_instances = spans.as_ref().map(|runs| runs.len() as u32);
+        let bytes = bytemuck::cast_slice(spans.as_deref().unwrap_or_default());
+        let bindings = self.bindings.lock().expect("UI composite bindings lock");
+        let buffer = bindings.tiles();
+        uploads.write_batch(&[
+            (buffer, 0, tiles.bytes()),
+            (buffer, size_of::<UiTiles>() as u64, bytes),
+        ]);
+        self.uploaded = *tiles;
+        if let Some(profile) = profile {
+            profile.record_upload(
+                super::super::profile::UploadKind::Viewport,
+                (size_of::<UiTiles>() + bytes.len()) as u64,
+            );
+        }
+    }
+}
+
 /// Kept only from swap-chain acquisition to the end of this render.
 pub(crate) struct DirectOutput {
     pub(crate) linear: TextureView,
@@ -13,6 +41,7 @@ struct TileDraw {
     pipeline: RenderPipeline,
     binding: BindGroup,
     instances: u32,
+    spans: Buffer,
 }
 
 /// The screen and projected parts of one accepted immutable batch list.
@@ -84,6 +113,15 @@ fn tile_pipeline(
     descriptor.label = Some("occupied HUD tiles".into());
     descriptor.primitive.topology = PrimitiveTopology::TriangleStrip;
     descriptor.vertex.entry_point = Some("tile_vertex".into());
+    descriptor.vertex.buffers = vec![VertexBufferLayout {
+        array_stride: size_of::<[u8; 4]>() as u64,
+        step_mode: VertexStepMode::Instance,
+        attributes: vec![VertexAttribute {
+            format: VertexFormat::Uint8x4,
+            offset: 0,
+            shader_location: 0,
+        }],
+    }];
     let fragment = descriptor.fragment.as_mut().unwrap();
     fragment.entry_point = Some("tile_fragment".into());
     let target = fragment.targets[0].as_mut().unwrap();
@@ -101,15 +139,19 @@ impl DirectOutput {
         ui: BatchUse,
     ) -> Option<Self> {
         let layer = world.get::<UiLayerTexture>(entity)?;
+        let scaled = world
+            .get::<crate::render_scale::RenderScaleOutput>(entity)
+            .is_some();
+        let native = world
+            .get::<NativeUiTarget>(entity)
+            .is_some_and(NativeUiTarget::is_available);
         if !layer.direct_output
             || layer.texture.size() != output.texture().size()
-            || world
-                .get::<NativeUiTarget>(entity)
-                .is_some_and(NativeUiTarget::is_available)
+            || scaled != native
         {
             return None;
         }
-        let tiles = if ui.layer? {
+        let instances = if ui.layer? {
             let retained = world
                 .get_resource::<UiLayerStore>()?
                 .views
@@ -123,45 +165,43 @@ impl DirectOutput {
             {
                 return None;
             }
-            retained.uploaded
+            retained.sparse_instances?
         } else {
-            UiTiles::EMPTY
+            UiTiles::EMPTY.sparse_spans(crate::render_bounds::extent(output))?;
+            0
         };
-        let instances = tiles.sparse_instances(crate::render_bounds::extent(output))?;
+        let format = output.texture().format().remove_srgb_suffix();
         let hud = if instances == 0 {
             None
         } else {
             let cache = world.get_resource::<PipelineCache>()?;
             let composite = world.get_resource::<UiCompositePipeline>()?;
             let layout = &composite.sparse_layout;
-            let format = output.texture().format();
             let slot = render_scene::SCENE_FORMATS
                 .iter()
                 .position(|f| *f == format.add_srgb_suffix())?;
             let id = *composite.sparse[slot]
                 .get_or_init(|| cache.queue_render_pipeline(tile_pipeline(layout.clone(), format)));
             let pipeline = cache.get_render_pipeline(id)?.clone();
-            let binding = layer
-                .bindings
-                .lock()
-                .expect("UI composite bindings lock")
-                .sparse(
-                    world.resource::<RenderDevice>(),
-                    &cache.get_bind_group_layout(layout),
-                    &layer.view,
-                );
+            let mut bindings = layer.bindings.lock().expect("UI composite bindings lock");
+            let binding = bindings.sparse(
+                world.resource::<RenderDevice>(),
+                &cache.get_bind_group_layout(layout),
+                &layer.view,
+            );
             Some(TileDraw {
                 pipeline,
                 binding,
                 instances,
+                spans: bindings.tiles().clone(),
             })
         };
         Some(Self {
             linear: output.clone(),
-            // This is the acquired texture's native format. The sRGB view already exists.
             encoded: output
                 .texture()
                 .create_view(&TextureViewDescriptor {
+                    format: Some(format),
                     usage: Some(TextureUsages::RENDER_ATTACHMENT),
                     ..default()
                 })
@@ -200,6 +240,7 @@ impl DirectOutput {
         });
         pass.set_render_pipeline(&draw.pipeline);
         pass.set_bind_group(0, &draw.binding, &[]);
+        pass.set_vertex_buffer(0, draw.spans.slice(size_of::<UiTiles>() as u64..));
         pass.draw(0..4, 0..draw.instances);
     }
 }

@@ -23,6 +23,7 @@ fn depth(device: &RenderDevice, width: u32, samples: u32) -> ViewDepthStencilTex
         dimension: TextureDimension::D2,
         format: CORE_3D_DEPTH_FORMAT,
         usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     ViewDepthStencilTexture::new(
@@ -95,7 +96,7 @@ fn draw_motion(
         depth,
         render_scene::SCENE_COLOR_FORMAT,
         &device,
-        &queue,
+        |buffer, bytes| queue.write_buffer(buffer, 0, bytes),
         world.resource::<PipelineCache>(),
     );
     let Some(state) = state.as_ref() else {

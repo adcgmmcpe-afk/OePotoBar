@@ -4,15 +4,15 @@ use super::Content;
 use launcher::graphics_backend::Platform;
 use launcher::menu::settings_options::SettingId;
 
-/// Follows the VSync help while frames are held at the refresh rate with VSync off.
-pub(super) const REFRESH_CAP_HINT: &str = "Frame rate appears capped at your monitor's refresh rate even with V-Sync off. Check your GPU driver's Vertical Sync or G-SYNC settings.";
-
 impl Content<'_, '_> {
     /// Resolves the same translated labels and client help text used by editable rows.
     pub(super) fn option_text(&self, id: SettingId) -> (String, String) {
         if id == SettingId::FullScreen {
             if !cfg!(target_arch = "wasm32")
-                && matches!(Platform::current(), Platform::Linux | Platform::Windows)
+                && matches!(
+                    self.view.settings_options.platform(),
+                    Platform::Linux | Platform::Windows
+                )
             {
                 return (
                     self.word(SettingId::BorderlessFullscreen.definition().label),
@@ -62,73 +62,16 @@ impl Content<'_, '_> {
             self.word(
                 "Controlled by the launch options. Remove the VSync override to change it here.",
             )
-        } else if id == SettingId::ChunkOcclusionCulling {
-            "Skip terrain hidden behind other blocks. Visible terrain stays available.".to_owned()
-        } else if id == SettingId::EntityDistance {
-            "How far away mobs, dropped items and other entities are drawn. Players are never hidden.".to_owned()
-        } else if id == SettingId::DynamicLights {
-            launcher::menu::settings_options::DYNAMIC_LIGHTS_DESCRIPTION.to_owned()
-        } else if id == SettingId::FarTerrain {
-            "Draw simplified terrain received from this world. Off by default. Auto enables it above this device's full-detail distance.".to_owned()
-        } else if id == SettingId::FullDetailDistance {
-            "Chunks around you drawn with every block while Far Terrain is enabled. Auto chooses for this device.".to_owned()
-        } else if id == SettingId::RenderResolution {
-            launcher::menu::settings_options::render_resolution::DESCRIPTION.to_owned()
-        } else if id == SettingId::GraphicsApi {
-            "Restart required. Auto checks driver stability before choosing an API. WGPU_BACKEND takes priority over this setting.".to_owned()
-        } else if id == SettingId::Vrr {
-            "Automatic uses display detection. Choose On if variable refresh is enabled in your display and system settings, or Off to disable the VRR frame cap.".to_owned()
-        } else if id == SettingId::ViewBobbing {
-            "Minimal bobs only the hand; Full also bobs the camera.".to_owned()
-        } else if id == SettingId::OePotoBarVisible {
-            "Let other OePotoBar players see a OePotoBar badge next to your name.".to_owned()
-        } else if id == SettingId::OePotoBarBadges {
-            "Show OePotoBar badges beside player names and in the player list.".to_owned()
-        } else if id == SettingId::AutoUpdateEnabled {
-            "Check and download updates in the background. Changing channels always checks immediately.".to_owned()
-        } else if id == SettingId::InstallUpdatesOnQuit {
-            "Install newer updates when you quit. Older channel switches require Restart and switch.".to_owned()
-        } else if id == SettingId::UpdateChannel {
-            "Changing this checks for the latest release, even with automatic checks off."
-                .to_owned()
-        } else if id == SettingId::ScreenAnimations {
-            "Smooth highlights, button presses and screen transitions. Turn off for an instant interface.".to_owned()
-        } else if id == SettingId::VerboseLogging {
-            "Write detailed network, session, core and resource pack logs. Applies now and at launch. OEPOTOBAR_LOG or RUST_LOG take priority when set.".to_owned()
-        } else if id == SettingId::CustomPackHotbar {
-            "Use custom hotbar textures from active resource packs when available. Turn off to keep the vanilla hotbar.".to_owned()
-        } else if id == SettingId::AutoClickTrigger {
-            self.word("Hold and Toggle use the Auto Clicker key below. Mouse click works while you hold the button.")
-        } else if id == SettingId::AutoClickMinCps {
-            self.word("Each click picks a random speed between the minimum and the maximum.")
-        } else if id == SettingId::AutoClickBreakBlock {
-            self.word("Holding left click on a block breaks it instead of clicking it.")
-        } else if id == SettingId::AutoClickRightButton {
-            self.word("Clicks with the right button instead of the left one.")
-        } else if id == SettingId::AutoClickPriming {
-            self.word("The first click is doubled each time you start clicking.")
-        } else if id == SettingId::AutoClickInInventory {
-            self.word("Also clicks while your inventory or a chest is open.")
-        } else if id == SettingId::DoubleCc {
-            self.word("Press the Double CC key below to run it.")
-        } else if id == SettingId::RecordNetworkSession {
-            "Save each new server session's packets to the logs folder. The recording contains chat messages and player names. It stays on this device and is never uploaded.".to_owned()
+        } else if let Some(own) =
+            super::descriptions::description(id, self.view.settings_options.language())
+        {
+            own.to_owned()
         } else if description.is_empty() {
             let fallback = super::localization::fallback(&description_key);
             if fallback == description_key {
                 String::new()
             } else {
                 fallback.to_owned()
-            }
-        } else {
-            description
-        };
-        let description = if id == SettingId::Vsync && self.view.refresh_cap_hint_shown() {
-            let hint = self.word(REFRESH_CAP_HINT);
-            if description.is_empty() {
-                hint
-            } else {
-                format!("{description}\n{hint}")
             }
         } else {
             description

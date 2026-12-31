@@ -65,8 +65,7 @@ fn quads(copies: usize) -> Vec<ActorRigVertex> {
         .collect()
 }
 
-/// One player per skin, all drawing `model` with the player material. Skin slots follow the list,
-/// so another list reuses the same slots for other texels.
+/// Skin slots follow list order, so another list reuses the same slots for other texels.
 fn players(generation: u64, skins: &[SkinRgba8], model: Vec<ActorRigVertex>) -> ActorRenderFrame {
     let mut frame = publication(generation, &vec![0; skins.len()], 1);
     let material = player_material();
@@ -400,16 +399,16 @@ fn armor_indices_require_the_current_full_size_gpu_page() {
     };
     assert_eq!(fixture.prepare(&plain)[0], [(Some(0..18), 0..1)]);
     assert!(
-        !fixture.faces.splits(&span, &gpu),
+        !fixture.faces.splits(&span, &gpu, &mut None),
         "still drawing chainmail"
     );
     assert!(gpu.prepare(&plain.artwork, &fixture.device, &fixture.queue));
-    assert!(fixture.faces.splits(&span, &gpu));
+    assert!(fixture.faces.splits(&span, &gpu, &mut None));
     let mut reduced = GpuArtwork::default();
     let _shrink =
         gpu_allocation::inject(|label, bytes| label == "immutable actor page" && bytes > 4);
     assert!(reduced.prepare(&plain.artwork, &fixture.device, &fixture.queue));
-    assert!(!fixture.faces.splits(&span, &reduced));
+    assert!(!fixture.faces.splits(&span, &reduced, &mut None));
     assert!(
         fixture.prepare(&chain)[0].is_empty(),
         "replacing the opaque layer restores holes"
@@ -486,8 +485,9 @@ fn whole_models_share_indices_across_textures_until_geometry_changes() {
 /// An unpaired triangle pads only the upload, never the draw or its neighbor.
 #[test]
 fn odd_triangle_counts_keep_the_next_upload_aligned() {
-    let model = quads(1)[..3].to_vec();
-    let frame = players(1, &[skin([255; 3], 1), skin([255; 3], 2)], model);
+    let quads = quads(1);
+    let model = [&quads[..3], &quads[6..9]].concat();
+    let frame = players(1, &[skin([255, 0, 0], 1), skin([0, 255, 0], 2)], model);
     let mut fixture = Fixture::new();
     let [solid, cutout] = fixture.prepare(&frame);
     assert!(cutout.is_empty());
@@ -544,21 +544,24 @@ fn a_changed_skin_or_model_is_sorted_again() {
 }
 
 #[test]
-fn a_joining_crowd_is_sorted_over_several_frames() {
-    let count = SORTED_PER_FRAME + 3;
-    let skins: Vec<_> = (0..count).map(|index| skin(DRESSED, index as u8)).collect();
-    let frame = players(1, &skins, quads(1));
+fn a_joining_crowd_with_distinct_skins_and_one_mask_settles_into_two_draws() {
+    let skins: Vec<_> = (0..128).map(|index| skin(DRESSED, index)).collect();
+    let mut frame = players(1, &skins, quads(1));
     let mut fixture = Fixture::new();
     let [solid, cutout] = fixture.prepare(&frame);
-    assert_eq!(solid.len(), SORTED_PER_FRAME);
-    let waiting = SORTED_PER_FRAME as u32..count as u32;
-    assert_eq!(
-        cutout.last(),
-        Some(&(None, waiting)),
-        "players still waiting draw their whole model"
-    );
-    fixture.prepare(&next(&frame));
-    assert_eq!(fixture.split(), count);
+    let sorted = SORTED_PER_FRAME as u32;
+    assert_eq!(solid, [(Some(0..6), 0..sorted)]);
+    assert_eq!(cutout, [(Some(6..12), 0..sorted), (None, sorted..128)]);
+    for _ in 1..skins.len().div_ceil(SORTED_PER_FRAME) {
+        frame = next(&frame);
+        fixture.prepare(&frame);
+    }
+    assert_eq!(fixture.split(), skins.len());
+    frame.rig.geometry_revision += 1;
+    let [solid, cutout] = fixture.prepare(&frame);
+    assert_eq!(solid, [(Some(0..6), 0..128)]);
+    assert_eq!(cutout, [(Some(6..12), 0..128)]);
+    assert_eq!(fixture.faces.used, 12);
 }
 
 /// Skins that come and go must neither fill the buffer nor make a full one sort every frame.
@@ -573,23 +576,18 @@ fn the_index_buffer_is_reused_and_overflow_draws_whole() {
         assert!(fixture.faces.used <= INDEX_CAPACITY);
     }
 
-    let fits = INDEX_CAPACITY / model.len();
-    let skins: Vec<_> = (0..fits + 4)
-        .map(|index| skin([255; 3], index as u8))
-        .collect();
-    let mut frame = players(50, &skins, model);
+    let skins = [skin([255; 3], 0), skin(DRESSED, 1), skin([255; 3], 2)];
+    let frame = players(50, &skins, model.clone());
     let mut fixture = Fixture::new();
-    for _ in 0..skins.len().div_ceil(SORTED_PER_FRAME) {
-        fixture.prepare(&frame);
-        frame = next(&frame);
+    fixture.faces.retire(&frame);
+    fixture.faces.used = INDEX_CAPACITY - model.len();
+    for _ in 0..2 {
+        let [solid, cutout] = fixture.prepare(&frame);
+        assert_eq!(fixture.faces.used, INDEX_CAPACITY);
+        assert_eq!(solid.len(), 2);
+        assert_eq!(solid[0].0, solid[1].0, "a shared range still fits");
+        assert_eq!(cutout, [(None, 1..2)]);
     }
-    assert_eq!(
-        (fixture.split(), fixture.faces.sorted.len()),
-        (fits, skins.len())
-    );
-    let used = fixture.faces.used;
-    fixture.prepare(&frame);
-    assert_eq!((fixture.split(), fixture.faces.used), (fits, used));
 
     let large = players(1, &[skin(DRESSED, 0)], quads(MAX_SORTED_VERTICES / 18 + 1));
     let [solid, cutout] = Fixture::new().prepare(&large);
@@ -738,12 +736,48 @@ fn queued_draws_put_opaque_faces_before_cutout_ones() {
         drawn(&app),
         [
             (true, (Some(0..6), 0..1)),
-            (true, (Some(12..24), 1..2)),
-            (true, (Some(24..30), 2..3)),
+            (true, (Some(0..12), 1..2)),
+            (true, (Some(0..6), 2..3)),
             (false, (Some(6..12), 0..1)),
-            (false, (Some(30..36), 2..3)),
+            (false, (Some(6..12), 2..3)),
         ]
     );
+}
+
+/// Whole-page models between two skin runs must restore the regular pipeline even when
+/// all opaque spans have the same material and raster.
+#[test]
+fn opaque_commands_cross_pages_and_skip_sorted_layers_between_skin_runs() {
+    let mut app = fixture();
+    let skins = [0; 5].map(|marker| skin([255; 3], marker));
+    let mut frame = players(1, &skins, quads(1));
+    frame.instance_pages = Arc::from([0, 0, 1, 2, 0]);
+    let mut blended = player_material().raster();
+    blended.blend = Some(render_api::render_state::BlendState::ALPHA);
+    blended.depth.compare = Some(render_api::render_state::CompareFunction::Equal);
+    frame.rig.rasters = Arc::from([player_material().raster(), blended]);
+    let instances = Arc::make_mut(&mut frame.rig.instances);
+    instances[1].raster = 1;
+    instances[2].texture_layer = 0;
+    instances[3].texture_layer = 0;
+    draw_frame(&mut app, &frame);
+    compile(&mut app, player_material());
+    drawn(&app);
+    let spans = draw_frame(&mut app, &next(&frame));
+    assert_eq!(
+        spans
+            .iter()
+            .map(|span| (span.first, span.page))
+            .collect::<Vec<_>>(),
+        [(0, 0), (2, 1), (3, 2), (4, 0)]
+    );
+    assert_eq!(
+        drawn(&app),
+        [(true, (Some(0..18), 0..1)), (true, (Some(0..18), 4..5))]
+    );
+    let gpu = app.sub_app(RenderApp).world().resource::<ActorGpu>();
+    assert_eq!(gpu.sorted.indices, [1]);
+    assert!(gpu.pack_depth_dependency);
 }
 
 /// A later piece's solid faces cannot jump ahead of earlier chainmail at the same depth.

@@ -34,7 +34,6 @@ pub(in crate::chunk) struct ChunkBindGroupBuffers {
     pub(in crate::chunk) model_templates: BufferId,
     pub(in crate::chunk) geometry_streams: BufferId,
     pub(in crate::chunk) transparent_refs: BufferId,
-    pub(in crate::chunk) mixed_refs: Option<BufferId>,
     pub(in crate::chunk) biome_tints: BufferId,
     pub(in crate::chunk) atmosphere: BufferId,
     pub(in crate::chunk) biome_tint_table: ChunkBiomeTintResourceIdentity,
@@ -227,26 +226,32 @@ pub(in crate::chunk) struct PreparedChunkTextureAssets {
 #[derive(Resource)]
 pub(in crate::chunk) struct ChunkGpuAnimationClock {
     pub(in crate::chunk) buffer: Buffer,
+    uploaded: ChunkAnimationClock,
 }
 
 pub(in crate::chunk) fn init_chunk_gpu_animation_clock(
     mut commands: Commands,
     render_device: Res<RenderDevice>,
 ) {
+    let uploaded = ChunkAnimationClock::default();
     let buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
         label: Some("global chunk animation clock"),
-        contents: bytemuck::bytes_of(&ChunkAnimationClock::default()),
+        contents: bytemuck::bytes_of(&uploaded),
         usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
     });
-    commands.insert_resource(ChunkGpuAnimationClock { buffer });
+    commands.insert_resource(ChunkGpuAnimationClock { buffer, uploaded });
 }
 
 pub(in crate::chunk) fn prepare_chunk_animation_clock(
     clock: Res<ChunkAnimationClock>,
-    gpu_clock: Res<ChunkGpuAnimationClock>,
+    mut gpu_clock: ResMut<ChunkGpuAnimationClock>,
     uploads: crate::upload_staging::FrameUploads,
 ) {
-    uploads.write(&gpu_clock.buffer, 0, bytemuck::bytes_of(&*clock));
+    let bytes = bytemuck::bytes_of(&*clock);
+    if bytemuck::bytes_of(&gpu_clock.uploaded) != bytes {
+        uploads.write(&gpu_clock.buffer, 0, bytes);
+        gpu_clock.uploaded = *clock;
+    }
 }
 
 type PreparedReplacement = (
@@ -360,43 +365,33 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
     clock: Res<ChunkGpuAnimationClock>,
     biome_tints: Res<ChunkGpuBiomeTints>,
     atmosphere: Res<AtmosphereGpu>,
-    mixed: Option<Res<crate::chunk::transparent::mixed::MixedTerrainRuntime>>,
     mut arena: ResMut<ChunkGpuArena>,
     tint_bake: Option<Res<super::tint_cache::TintBakePipeline>>,
 ) {
     if compact.release_if_idle(&arena) {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
         return;
     }
     let Some(texture_assets) = texture_assets.prepared.as_ref() else {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
         return;
     };
     let Some(view_buffer) = view_uniforms.uniforms.buffer() else {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
         return;
     };
     let Some(biome_tints) = biome_tints.prepared.as_ref() else {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
         return;
     };
-    // Compact devices pack their tables and never batch mixed faces.
-    let mixed_refs = mixed
-        .as_deref()
-        .and_then(|mixed| mixed.reference_buffer())
-        .filter(|_| !pipeline.compact);
     let mut buffers = ChunkBindGroupBuffers {
         view: view_buffer.id(),
         quads: arena.quad_buffer.id(),
@@ -409,7 +404,6 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
         model_templates: texture_assets.model_template_buffer.id(),
         geometry_streams: arena.geometry_stream_buffer.id(),
         transparent_refs: arena.transparent_ref_buffer.id(),
-        mixed_refs: mixed_refs.map(Buffer::id),
         biome_tints: biome_tints.buffer.id(),
         atmosphere: atmosphere.buffer.id(),
         biome_tint_table: biome_tints.identity,
@@ -442,6 +436,7 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
         biome_tints.identity,
     );
     if pipeline.tint_cache
+        && arena.tint_cache.needs_bake_bindings(rebuilding)
         && let Some(tint_bake) = &tint_bake
     {
         let layouts = tint_bake.layouts(&pipeline_cache);
@@ -470,7 +465,6 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
     let Some(view_binding) = view_uniforms.uniforms.binding() else {
         arena.bind_group = None;
         arena.transparent_bind_group = None;
-        arena.transparent_mixed_bind_group = None;
         arena.bind_group_buffers = None;
         return;
     };
@@ -486,7 +480,6 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
         if !compact.prepare(&render_device, &render_queue, &mut entries) {
             arena.bind_group = None;
             arena.transparent_bind_group = None;
-            arena.transparent_mixed_bind_group = None;
             arena.bind_group_buffers = None;
             return;
         }
@@ -501,18 +494,6 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
         &pipeline_cache.get_bind_group_layout(&pipeline.transparent_bind_group_layout),
         &entries,
     );
-    let transparent_mixed_bind_group = mixed_refs.map(|references| {
-        for entry in &mut entries {
-            if entry.binding == TRANSPARENT_REFS_BINDING {
-                entry.resource = references.as_entire_binding();
-            }
-        }
-        render_device.create_bind_group(
-            "mixed transparent chunk bind group",
-            &pipeline_cache.get_bind_group_layout(&pipeline.transparent_bind_group_layout),
-            &entries,
-        )
-    });
     let opaque_entries: Vec<_> = entries
         .into_iter()
         .filter(|entry| entry.binding != TRANSPARENT_REFS_BINDING)
@@ -528,7 +509,6 @@ pub(in crate::chunk) fn prepare_chunk_bind_group(
     );
     arena.bind_group = Some(bind_group);
     arena.transparent_bind_group = Some(transparent_bind_group);
-    arena.transparent_mixed_bind_group = transparent_mixed_bind_group;
     arena.bind_group_buffers = Some(buffers);
 }
 

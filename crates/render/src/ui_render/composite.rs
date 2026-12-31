@@ -194,10 +194,12 @@ impl UiLayerTexture {
         &self,
         content: &UiLayerContent,
         input: &UiRenderInput,
+        patch: Option<&super::damage::Patch>,
     ) -> super::damage::UiDamage {
         let held = self.held.lock().expect("UI layer content lock");
         held.as_ref().map_or(super::damage::UiDamage::Full, |held| {
-            held.damage(
+            held.damage_with_patch(
+                patch,
                 content,
                 input,
                 [self.texture.width(), self.texture.height()],
@@ -265,9 +267,20 @@ struct HeldLayer {
 }
 
 impl HeldLayer {
-    /// Partial replay requires an unchanged full-target policy and matching accepted revisions.
+    #[cfg(test)]
     fn damage(
         &self,
+        content: &UiLayerContent,
+        input: &UiRenderInput,
+        extent: [u32; 2],
+    ) -> super::damage::UiDamage {
+        self.damage_with_patch(None, content, input, extent)
+    }
+
+    /// Partial replay requires an unchanged full-target policy and matching accepted revisions.
+    fn damage_with_patch(
+        &self,
+        patch: Option<&super::damage::Patch>,
         content: &UiLayerContent,
         input: &UiRenderInput,
         extent: [u32; 2],
@@ -294,6 +307,11 @@ impl HeldLayer {
         {
             return super::damage::UiDamage::Full;
         }
+        if self.content.segment == content.segment
+            && let Some(damage) = patch.and_then(|p| p.between(previous, input))
+        {
+            return damage;
+        }
         super::damage::plan_layer(
             (previous, self.content.segment.clone()),
             (input, content.segment.clone()),
@@ -307,6 +325,7 @@ struct RetainedLayer {
     held: Arc<Mutex<Option<HeldLayer>>>,
     bindings: Arc<Mutex<CompositeBindings>>,
     uploaded: UiTiles,
+    sparse_instances: Option<u32>,
 }
 
 #[path = "composite/bindings.rs"]
@@ -347,6 +366,7 @@ type LayerView = (
     Option<&'static NativeUiTarget>,
     Option<&'static MainPassResolutionOverride>,
     Option<&'static crate::render_scale::RenderScaleOutput>,
+    Option<&'static bevy::render::view::ViewDisplayTarget>,
 );
 
 /// Prepares a bounded independent raster set for each current view and accepted overlay topology.
@@ -373,7 +393,7 @@ pub(crate) fn prepare_ui_layers(
             .upgrade()
             .filter(|input| Some(input.revision) == gpu.accepted_revision)
     });
-    for (entity, target, camera, native, resolution, scaled) in &views {
+    for (entity, target, camera, native, resolution, scaled, display) in &views {
         let target = UiTarget::new(target, native);
         let size = target.main_texture().size();
         let size = Extent3d {
@@ -402,24 +422,22 @@ pub(crate) fn prepare_ui_layers(
                         && resolution.is_none()
                         && (scaled.is_none() || target.is_native())
                 })
-                .map_or(&UiTiles::FULL, |input| planned.tiles(input));
+                .map_or(&UiTiles::FULL, |input| {
+                    planned.tiles(
+                        input,
+                        gpu.as_ref().and_then(|gpu| gpu.uploads.patch.as_ref()),
+                    )
+                });
             for layer in layers.iter_mut() {
                 if layer.uploaded != *tiles {
-                    let bindings = layer.bindings.lock().expect("UI composite bindings lock");
-                    uploads.write(bindings.tiles(), 0, tiles.bytes());
-                    layer.uploaded = *tiles;
-                    if let Some(profile) = profile.as_deref() {
-                        profile.record_upload(
-                            super::profile::UploadKind::Viewport,
-                            size_of::<UiTiles>() as u64,
-                        );
-                    }
+                    layer.upload_tiles(tiles, &uploads, profile.as_deref());
                 }
             }
         }
         // The output texture may only be acquired after preparation, so views sharing it are
         // found by their camera's target.
-        let direct_output = target.out_texture_size() == Some(UVec2::new(size.width, size.height))
+        let direct_output = !display.is_some_and(|display| display.is_hdr())
+            && target.out_texture_size() == Some(UVec2::new(size.width, size.height))
             && camera.is_some_and(|camera| {
                 matches!(
                     camera.output_mode,
@@ -465,15 +483,23 @@ struct PlannedLayers {
 
 impl PlannedLayers {
     /// A retained publication needs no new triangle walk, even across multiple views.
-    fn tiles(&mut self, input: &Arc<UiRenderInput>) -> &UiTiles {
+    fn tiles(
+        &mut self,
+        input: &Arc<UiRenderInput>,
+        patch: Option<&super::damage::Patch>,
+    ) -> &UiTiles {
         let (previous, tiles) = self
             .coverage
             .get_or_insert_with(|| (Weak::new(), UiTiles::EMPTY));
         if !std::ptr::eq(previous.as_ptr(), Arc::as_ptr(input)) {
-            if !previous
-                .upgrade()
-                .is_some_and(|old| input.shares_draw_buffers(&old))
+            let old = previous.upgrade();
+            if let Some(patch) = patch
+                && old
+                    .as_ref()
+                    .is_some_and(|old| patch.between(old, input).is_some())
             {
+                patch.extend(tiles);
+            } else if !old.is_some_and(|old| input.shares_draw_buffers(&old)) {
                 *tiles = UiTiles::coverage(input);
             }
             *previous = Arc::downgrade(input);
@@ -587,7 +613,7 @@ fn frame_layer(layer: &RetainedLayer, direct_output: bool) -> UiLayerTexture {
 /// memory.
 fn retained_layer(device: &RenderDevice, size: Extent3d) -> Option<RetainedLayer> {
     let bytes = u64::from(size.width) * u64::from(size.height) * UI_LAYER_BYTES_PER_TEXEL
-        + size_of::<UiTiles>() as u64;
+        + UiTiles::BUFFER_BYTES;
     let (texture, tiles) =
         crate::gpu_allocation::checked(device, "retained gamma-space UI layer", bytes, || {
             let texture = device.create_texture(&TextureDescriptor {
@@ -598,12 +624,13 @@ fn retained_layer(device: &RenderDevice, size: Extent3d) -> Option<RetainedLayer
                 dimension: TextureDimension::D2,
                 format: UI_LAYER_FORMAT,
                 usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             });
             let tiles = device.create_buffer(&BufferDescriptor {
                 label: Some("UI tile occupancy"),
-                size: size_of::<UiTiles>() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                size: UiTiles::BUFFER_BYTES,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST | BufferUsages::VERTEX,
                 mapped_at_creation: false,
             });
             (texture, tiles)
@@ -615,6 +642,9 @@ fn retained_layer(device: &RenderDevice, size: Extent3d) -> Option<RetainedLayer
         held: Arc::default(),
         bindings: Arc::new(Mutex::new(CompositeBindings::retained(tiles))),
         uploaded: UiTiles::EMPTY,
+        sparse_instances: UiTiles::EMPTY
+            .sparse_spans([size.width, size.height])
+            .map(|_| 0),
     })
 }
 
@@ -689,16 +719,10 @@ impl FromWorld for UiCompositePipeline {
             sparse: default(),
             sparse_layout: BindGroupLayoutDescriptor::new(
                 "sparse HUD",
-                &[
-                    BindGroupLayoutEntry {
-                        visibility: ShaderStages::VERTEX_FRAGMENT,
-                        ..texture(0)
-                    },
-                    BindGroupLayoutEntry {
-                        visibility: ShaderStages::VERTEX,
-                        ..TILE_LAYOUT
-                    },
-                ],
+                &[BindGroupLayoutEntry {
+                    visibility: ShaderStages::VERTEX_FRAGMENT,
+                    ..texture(0)
+                }],
             ),
         }
     }

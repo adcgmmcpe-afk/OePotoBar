@@ -6,6 +6,7 @@ use mod_ui::PanelUiOwner;
 mod capture_tests;
 mod menu_tests;
 mod native_fields;
+mod pointer_tests;
 mod touch_tests;
 
 /// Builds a controls component showing one slider in its panel, closed until the host opens it.

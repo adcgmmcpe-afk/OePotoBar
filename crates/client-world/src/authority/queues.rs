@@ -298,7 +298,15 @@ impl WorldAuthority {
     }
     /// Drains committed particle events in their original order.
     pub fn take_committed_particles(&mut self) -> Vec<CommittedParticleEvent> {
-        self.committed.committed_particles.drain(..).collect()
+        self.take_committed_particle_queue().drain().collect()
+    }
+    /// Transfers committed particle events with their queue admission information.
+    pub fn take_committed_particle_queue(&mut self) -> crate::ParticleQueue {
+        let mut queue = std::mem::take(&mut self.committed.committed_particles);
+        queue.retain_live_sources(|lifetime| {
+            self.actor_lifetime(lifetime.runtime_id) == Some(lifetime)
+        });
+        queue
     }
     /// Drains the mods that snapshots committed since the last call disabled, including those a
     /// newer snapshot already allows again.
@@ -309,9 +317,12 @@ impl WorldAuthority {
     pub fn pop_primitive_shapes(&mut self) -> Option<PrimitiveShapesEvent> {
         self.committed.committed_primitive_shapes.pop_front()
     }
-    /// Removes the next server-started item cooldown.
-    pub fn pop_item_cooldown(&mut self) -> Option<protocol::ItemCooldownEvent> {
-        self.committed.committed_item_cooldowns.pop_front()
+    /// Removes the next server-started item cooldown received before sequence `before`.
+    pub fn pop_item_cooldown(&mut self, before: u64) -> Option<protocol::ItemCooldownEvent> {
+        let queue = &mut self.committed.committed_item_cooldowns;
+        queue
+            .pop_front_if(|(sequence, _)| *sequence < before)
+            .map(|(_, event)| event)
     }
 
     /// Drains committed camera events in their original order.

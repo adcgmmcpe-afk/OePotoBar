@@ -78,6 +78,8 @@ fn stage_title(stage: launcher::local_worlds::Stage) -> &'static str {
         Stage::CheckingDocker => "Vérification de Docker",
         Stage::PullingImage => "Téléchargement de l'image du serveur",
         Stage::DownloadingServer => "Téléchargement du serveur Bedrock",
+        Stage::DownloadingRustBds => "Téléchargement du serveur de monde",
+        Stage::InstallingRustBds => "Installation du serveur de monde",
         Stage::InstallingServer => "Installation du serveur Bedrock",
         Stage::StartingServer => "Démarrage du monde",
         Stage::Connecting => "Connexion au monde",

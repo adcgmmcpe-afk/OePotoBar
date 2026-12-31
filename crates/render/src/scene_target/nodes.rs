@@ -185,6 +185,13 @@ pub(crate) fn scene_opaque<const AFTER_PACK: bool>(
 
 type SceneFinishQuery = (&'static ViewTarget, &'static SceneTarget);
 
+/// A previous draw can fold the resolve into its colour attachment. In that case even the
+/// marker pair around the final resolve would time an empty pass.
+pub(super) fn needs_finish(view: bevy::render::renderer::ViewQuery<Option<&SceneTarget>>) -> bool {
+    view.into_inner()
+        .is_some_and(|scene| !scene.resolved.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Resolves the final scene samples before single-sample post-processing.
 pub(crate) fn scene_finish(
     world: &World,
@@ -194,7 +201,10 @@ pub(crate) fn scene_finish(
     let view = query.entity();
     let (target, scene) = query.into_inner();
     let context = &mut context;
-    scene.finish_lazily(context, world, target, resolves_lazily(world, view));
+    let lazy = scene.texture.sample_count() == 2
+        && scene.direct_output().is_none()
+        && resolves_lazily(world, view);
+    scene.finish_lazily(context, world, target, lazy);
     Ok(())
 }
 
@@ -212,11 +222,14 @@ pub(super) fn resolves_lazily(world: &World, view: Entity) -> bool {
         .get_resource::<super::resolve_lut::ResolveLut>()
         .and_then(|lut| lut.get(format))
         .is_some()
-        && plain_output(world, view)
+        && world
+            .get::<crate::render_scale::RenderScaleOutput>(view)
+            .is_none()
+        && sdr_output(world, view)
 }
 
-/// Stock post-processing and scaled cameras require Bevy's resolved main texture.
-pub(super) fn plain_output(world: &World, view: Entity) -> bool {
+/// The scene and the upscaler can share the SDR output when no colour transform follows.
+pub(super) fn sdr_output(world: &World, view: Entity) -> bool {
     world.contains_resource::<crate::ui_render::composite::output::UiPresentInstalled>()
         && world
             .get::<ExtractedCamera>(view)
@@ -226,8 +239,5 @@ pub(super) fn plain_output(world: &World, view: Entity) -> bool {
             .is_some_and(|fxaa| fxaa.enabled)
         && world
             .get::<render_scene::shaderpack::ShaderPackRendering>(view)
-            .is_none()
-        && world
-            .get::<crate::render_scale::RenderScaleOutput>(view)
             .is_none()
 }

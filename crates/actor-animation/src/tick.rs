@@ -95,6 +95,8 @@ pub struct ActorTickContext {
     pub camera_position: [f32; 3],
     /// The level's day time in ticks, or `None` before the server states one.
     pub world_time: Option<i64>,
+    /// Weak so idle actors cannot pin historical chunks.
+    pub block_tags: Option<std::sync::Weak<dyn ActorBlockTags>>,
     /// Worn stacks in helmet, chestplate, leggings, boots, body order.
     pub armor: [Option<WornArmor>; 5],
     /// Nonempty worn slots, including stacks whose item identity is not yet resolved.
@@ -112,6 +114,8 @@ pub struct ActorTickContext {
     /// The session's wire runtime id for air, which an empty-handed enderman syncs as its
     /// carried block.
     pub air_block_network_id: Option<u32>,
+    /// An attachable reads offsets from its owner, even across catalog boundaries.
+    pub owner_locators: Option<Arc<RootLocators>>,
 }
 
 // Fraction of full swim posture gained or lost per tick; needs independent measurement.
@@ -402,8 +406,12 @@ impl ActorRigState {
 
     /// Whether layers are sampled between ticks. A burning actor's are, so a hit replaces its
     /// fire tint at once.
-    pub(super) fn samples_layers(&self, actor: &dyn AnimatedActor) -> bool {
-        self.samples_render_frames || actor.shows_fire()
+    pub(super) fn samples_layers(
+        &self,
+        actor: &dyn AnimatedActor,
+        context: &ActorTickContext,
+    ) -> bool {
+        self.samples_render_frames || actor.shows_fire() || self.samples_worn_setup(context)
     }
 }
 
@@ -424,6 +432,7 @@ pub(super) fn evaluate_state(
     pass: EvaluationPass,
     inheritance: Option<EvaluationInheritance<'_>>,
 ) -> Result<EvaluatedState, EvalError> {
+    let start_ops = budget.used;
     let advance_clocks = pass != EvaluationPass::Replay;
     let replay = (!advance_clocks).then(|| state.replay_at(tick)).flatten();
     let topology = replay.filter(|replay| replay.geometry == state.geometry_binding);
@@ -455,6 +464,7 @@ pub(super) fn evaluate_state(
         anim_tick,
         anim_time: None,
         swell_amount: None,
+        frame: None,
         presentation_alpha: None,
         query_history: None,
         life_tick,
@@ -512,7 +522,7 @@ pub(super) fn evaluate_state(
             || state.samples_swing_poses
     });
     let mut render_frame = (pass != EvaluationPass::Effects
-        && (state.samples_layers(actor)
+        && (state.samples_layers(actor, context)
             || samples_motion
             || (state.samples_swing_poses
                 && (state.local_swing.is_some() || state.remote_swing().is_some()))))
@@ -573,9 +583,14 @@ pub(super) fn evaluate_state(
     }
     budget.static_draw = static_draw.map(attachable::static_draw::Proof::prepared);
     if state.complete_spear_variables {
-        engine
-            .spear
-            .apply(&mut variables, actor, context, &input, input.attack_time);
+        engine.spear.apply(
+            &mut variables,
+            actor,
+            context,
+            &input,
+            input.attack_time,
+            context.frame_alpha,
+        );
     }
     let scale = scale::evaluate_model(&evaluator, rig, &mut variables, budget)?;
     set_item_rotation_factor(engine, &mut variables);
@@ -585,7 +600,7 @@ pub(super) fn evaluate_state(
     for controller in &mut controllers {
         controller.active = false;
     }
-    let blink_controller = super::skin_layers::blink_controller(assets, state);
+    let blink_controller = super::skin_layers::blink_controller(layout, state);
     if let Some(controller) = blink_controller
         && !controllers
             .iter()
@@ -758,6 +773,7 @@ pub(super) fn evaluate_state(
     let head_angles = state
         .head_rotation
         .and_then(|_| super::head_rotation::angles(&state.bones, &state.bone_names, &local));
+    state.apply_tick_parent_setup(&evaluator, &mut variables, budget, start_ops);
     // Initial publication needs a complete selection; later ticks can retain completed layers.
     let mut motion_layers = BTreeMap::new();
     let render = super::render::evaluate_posed_render(
@@ -875,10 +891,6 @@ pub(super) fn apply_engine_variables(
     variables.set(engine.is_holding_right, truth(context.main_hand.is_some()));
     variables.set(engine.is_holding_left, truth(context.off_hand.is_some()));
     variables.set(engine.is_sneaking, flag(ActorFlag::Sneaking.wire_value()));
-    variables.set(
-        engine.chest_layer_visible,
-        truth(!query::wearing_elytra(context)),
-    );
     variables.set(engine.is_blocking, flag(ActorFlag::Blocking.wire_value()));
     let (brandishing, charge) = super::brandish::brandish_spear(actor, context, input);
     variables.set(engine.is_brandishing_spear, truth(brandishing));

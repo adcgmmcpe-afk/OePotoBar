@@ -372,16 +372,18 @@ fn rigid_cosmetics_are_measured_and_free_moving_ones_keep_the_player_drawn() {
 }
 
 #[test]
-fn models_of_unknown_extent_keep_the_player_drawn_behind_any_wall() {
-    // A server pack's held model is posed by its own animations.
+fn a_static_pack_model_hides_only_behind_a_wall_covering_its_reach() {
     let (mut stream, artwork) = world(skin(1, false));
     hold_sword(&mut stream);
     let mut caches = Caches {
         equipment: Some(pack_equipment(attachable(SWORD, "rightitem", 8))),
         ..Default::default()
     };
-    assert!(drawn(&mut caches, &stream, &artwork, wide_wall));
+    assert_hidden_only_when_covered(&mut caches, &stream, &artwork, "pack sword");
+}
 
+#[test]
+fn models_of_unknown_extent_keep_the_player_drawn_behind_any_wall() {
     // An armor bone the wearer lacks is placed by the attachable, not the wearer's pose.
     let (mut stream, artwork) = world(skin(1, false));
     wear(&mut stream, CHESTPLATE);
@@ -447,6 +449,39 @@ fn a_burning_player_stays_drawn_behind_any_wall() {
     assert!(!drawn(&mut caches, &stream, &artwork, wide_wall));
     ignite(&mut stream);
     assert!(drawn(&mut caches, &stream, &artwork, wide_wall));
+}
+
+/// Fire and emotes defer culling but cannot take a visible player's skin slot.
+#[test]
+fn layered_players_behind_the_camera_release_batched_and_immediate_skins() {
+    let count = render_model::MAX_PLAYER_SKIN_SLOTS as u64 + 2;
+    let (assets, artwork) = catalog(
+        None,
+        true,
+        "query.frame_alpha > 0.75 ? Geometry.wide : Geometry.default",
+    );
+    let mut stream = crowd_world(
+        &assets,
+        count,
+        |id| skin(id, false),
+        |id| [0.0, 0.0, if id <= 2 { 20.0 } else { -30.0 }],
+    );
+    ignite(&mut stream);
+    let mut caches = Caches {
+        remote_emotes: vec![RemoteEmote {
+            runtime_id: 2,
+            spawn_revision: stream.authority().actor(2).unwrap().spawn_revision,
+            emote: cosmetics::test_support::playback_emote(),
+            elapsed: 0.1,
+        }],
+        ..Default::default()
+    };
+    let (sampled, _) = caches.sample(&stream, &artwork, 0.5);
+    let drawn = sampled
+        .remotes
+        .iter()
+        .map(|body| body.submission.input.identity.runtime_id);
+    assert!(drawn.eq(3..=count));
 }
 
 /// An emote can move the body anywhere; one left by an earlier spawn must not count.
@@ -619,7 +654,12 @@ fn fire_and_unbounded_items_bypass_only_terrain_occlusion() {
                 ignite(&mut stream);
                 equipment(None)
             } else {
-                pack_equipment(attachable(SWORD, "rightitem", 8))
+                pack_equipment(attachable_with_material(
+                    SWORD,
+                    "rightitem",
+                    8,
+                    Some(serde_json::json!({"depthFunc": "Always"})),
+                ))
             };
             let mut caches = Caches {
                 equipment: Some(equipment),
@@ -795,6 +835,8 @@ fn measured_equipment_lasts_until_it_changes() {
         ..Default::default()
     };
     for (held, resolutions) in [(true, 1), (true, 0), (false, 1), (false, 0)] {
+        // Each tick proves the player against the wall again, which measures the equipment.
+        stream.advance_actor_interpolation_ticks(1);
         if !held && resolutions == 1 {
             stream
                 .submit(
@@ -820,8 +862,38 @@ fn measured_equipment_lasts_until_it_changes() {
             sampled.java_posed,
             sampled.remote_skin_layers,
             sampled.remote_equipment,
+            sampled.remotes,
         );
     }
+}
+
+/// A clear line of sight serves the rest of its tick, but a hidden player is proven every frame, so
+/// one uncovered by a mined block or a step within a block shows at once.
+#[test]
+fn only_visible_verdicts_outlive_the_frame_that_proved_them() {
+    let (mut stream, artwork) = world(skin(1, false));
+    let mut caches = Caches::default();
+    let mut sees = |stream: &WorldStream, wall: bool, eye: [f32; 3]| {
+        caches.wall = wall.then_some(wide_wall as fn([i32; 3]) -> bool);
+        let before = caches.proofs.get();
+        let view = render_model::ActorCullView {
+            camera_position: eye.into(),
+            ..view()
+        };
+        let (sampled, _) = caches.sample_with_view(stream, &artwork, 0.5, Some(view));
+        (!sampled.remotes.is_empty(), caches.proofs.get() - before)
+    };
+    let (eye, same_block, next_block) = ([0.1, 1.0, 0.0], [0.4, 1.2, 0.3], [-0.1, 1.0, 0.0]);
+    assert_eq!(sees(&stream, false, eye), (true, 1));
+    assert_eq!(sees(&stream, false, same_block), (true, 0));
+    assert_eq!(sees(&stream, true, eye), (true, 0), "drawn until the tick");
+    assert_eq!(sees(&stream, true, next_block), (false, 1));
+    assert_eq!(sees(&stream, true, next_block), (false, 1));
+    assert_eq!(sees(&stream, true, eye), (false, 1), "back in a block");
+    assert_eq!(sees(&stream, false, next_block), (true, 1), "no pop-in");
+    assert_eq!(sees(&stream, true, next_block), (true, 0));
+    stream.advance_actor_interpolation_ticks(1);
+    assert_eq!(sees(&stream, true, next_block), (false, 1));
 }
 
 /// A rig's bone envelope is measured once for its tick poses and matches a fresh measurement.

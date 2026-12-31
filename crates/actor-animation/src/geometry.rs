@@ -86,6 +86,7 @@ pub(super) fn resolve_binding(
         anim_tick: 0,
         anim_time: None,
         swell_amount: None,
+        frame: None,
         presentation_alpha: None,
         query_history: None,
         life_tick: 0,
@@ -136,6 +137,7 @@ pub(super) fn resolve_binding(
         || matches!(actor.kind(), ActorKind::Player { .. }))
     .then(|| layout.motion_plan(assets, rig_binding, geometry_binding, &controllers, &[]));
     Some(ActorRigState {
+        parent_setups: None,
         placement_frame,
         pack: false,
         // The renderer needs the resolved geometry candidate, not only the
@@ -154,6 +156,7 @@ pub(super) fn resolve_binding(
         scale: None,
         held_item_scale: None,
         layer_models: rest_pivots::LayerModels {
+            catalog: layout.plans.identity(),
             bounds: plan.bounds,
             skeletons: plan.skeletons.iter().cloned().collect(),
             rest_pivots: Arc::clone(&plan.rest_pivots),
@@ -321,6 +324,11 @@ pub(super) fn merged_bones(
     Some(merged)
 }
 
+#[cfg(test)]
+thread_local! {
+    static MERGED_BONE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Position of bone `name` in the skeleton [`resolve_bones`] builds for `geometry`: ancestors'
 /// bones first, each name once, ignoring ASCII case. Reads the catalog in place, so per-frame
 /// lookups allocate nothing.
@@ -329,6 +337,8 @@ pub(crate) fn merged_bone_index(
     geometry: usize,
     name: &str,
 ) -> Option<usize> {
+    #[cfg(test)]
+    MERGED_BONE_LOOKUPS.set(MERGED_BONE_LOOKUPS.get() + 1);
     let parents = assets.geometry_parents();
     let ancestor = |steps: usize| {
         (0..steps).try_fold(geometry, |index, _| parents.get(index).copied().flatten())
@@ -560,6 +570,7 @@ fn reselect_geometry_with_checkpoint(
         anim_tick: 0,
         anim_time: None,
         swell_amount: None,
+        frame: None,
         presentation_alpha: None,
         query_history: None,
         life_tick: 0,

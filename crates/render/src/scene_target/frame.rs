@@ -1,5 +1,6 @@
 //! The acquired output and last depth writer are known only after all view preparation.
 use super::*;
+use crate::render_scale::RenderScaleOutput;
 use crate::ui_render::composite::sparse::{BatchUse, DirectOutput};
 use bevy::{
     anti_alias::smaa::Smaa,
@@ -24,15 +25,41 @@ use render_scene::{
 
 #[derive(Default)]
 pub(super) struct Frame {
-    pub(super) output: Option<DirectOutput>,
+    output: Option<Output>,
     depth: Option<WorldPass>,
     resolve: Option<WorldPass>,
+}
+
+/// Only the pass that produces native pixels can write the acquired image.
+enum Output {
+    Scene(DirectOutput),
+    Upscale(DirectOutput),
 }
 
 impl SceneTarget {
     /// The acquired output, if the scene bypasses Bevy's main texture this frame.
     pub(crate) fn direct_output(&self) -> Option<&DirectOutput> {
-        self.frame.output.as_ref()
+        match &self.frame.output {
+            Some(Output::Scene(output)) => Some(output),
+            _ => None,
+        }
+    }
+
+    /// A reduced world keeps its own colour and depth until the final upscale pass.
+    pub(crate) fn upscale_output(&self) -> Option<&DirectOutput> {
+        match &self.frame.output {
+            Some(Output::Upscale(output)) => Some(output),
+            _ => None,
+        }
+    }
+
+    /// A failed upscale leaves the HUD on the ordinary fallback path.
+    pub(crate) fn hud_output(&self, upscaled: bool) -> Option<&DirectOutput> {
+        match &self.frame.output {
+            Some(Output::Scene(output)) => Some(output),
+            Some(Output::Upscale(output)) if upscaled => Some(output),
+            _ => None,
+        }
     }
 
     /// Both destinations use the same linear-light sRGB resolve.
@@ -71,17 +98,26 @@ impl SceneTarget {
     }
 }
 
-/// The pair each backend may expose. Metal additionally requires a live mailbox.
-fn surface_format(backend: wgpu::Backend, flags: wgpu::DownlevelFlags) -> Option<TextureFormat> {
+/// Keep the negotiated channel order for the scene and HUD.
+fn surface_format(
+    backend: wgpu::Backend,
+    flags: wgpu::DownlevelFlags,
+    negotiated: TextureFormat,
+) -> Option<TextureFormat> {
     if !flags
         .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS | wgpu::DownlevelFlags::VIEW_FORMATS)
     {
         return None;
     }
-    match backend {
-        wgpu::Backend::Metal => Some(SCENE_BGRA_FORMAT),
-        wgpu::Backend::Vulkan | wgpu::Backend::Dx12 | wgpu::Backend::BrowserWebGpu => {
-            Some(SCENE_COLOR_FORMAT)
+    match negotiated {
+        SCENE_BGRA_FORMAT if supports_bgra(backend) => Some(negotiated),
+        SCENE_COLOR_FORMAT
+            if matches!(
+                backend,
+                wgpu::Backend::Vulkan | wgpu::Backend::Dx12 | wgpu::Backend::BrowserWebGpu
+            ) =>
+        {
+            Some(negotiated)
         }
         _ => None,
     }
@@ -96,25 +132,83 @@ fn mailbox(mode: wgpu::PresentMode, framebuffer_only: bool) -> bool {
     ) && !framebuffer_only
 }
 
-/// With render-only usage, the Metal backend clears framebufferOnly only for its pool.
-fn has_mailbox(surface: &wgpu::Surface<'_>, mode: wgpu::PresentMode) -> bool {
+#[cfg(any(test, target_os = "macos"))]
+/// An occluded window supplies no drawable to distinguish a fallback from a live pool.
+fn keep_mailbox_view(
+    frame: wgpu::CurrentSurfaceTexture,
+    pooled: impl FnOnce(&wgpu::Texture) -> bool,
+) -> bool {
+    match frame {
+        wgpu::CurrentSurfaceTexture::Success(frame)
+        | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => pooled(&frame.texture),
+        _ => true,
+    }
+}
+
+/// An alternate view also disables framebufferOnly on fallback drawables. Check the
+/// private pool texture's usage after reconfiguration, before Bevy acquires a frame.
+fn has_mailbox(surface: &wgpu::Surface<'_>, mode: wgpu::PresentMode, alternate: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: Read the configured layer under the HAL lock without retaining or mutating it.
-        unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }
+        use objc2_metal::{MTLTexture, MTLTextureUsage};
+        // SAFETY: Only read the configured layer while the HAL guard is held.
+        if !unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }
             .is_some_and(|metal| mailbox(mode, metal.render_layer().lock().framebufferOnly()))
+        {
+            return false;
+        }
+        if !alternate {
+            return true;
+        }
+        keep_mailbox_view(surface.get_current_texture(), |texture| {
+            // SAFETY: The single-plane BGRA image outlives the guard and is discarded on return.
+            unsafe { texture.as_hal::<wgpu::hal::api::Metal>() }.is_some_and(|texture| {
+                texture.raw_handle().usage()
+                    == MTLTextureUsage::RenderTarget | MTLTextureUsage::PixelFormatView
+            })
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (surface, mode);
+        let _ = (surface, mode, alternate);
         false
     }
 }
 
-/// Bevy adds the sRGB view when configured with UNORM. Mode changes retain the previous
-/// format, so restore native sRGB before Bevy acquires any framebuffer-only drawable.
+/// Only a newly configured surface needs the raw view. A failed Metal pool must
+/// revert to Bevy's original drawable configuration before acquisition.
+fn configure_views(
+    mut applied: wgpu::SurfaceConfiguration,
+    backend: wgpu::Backend,
+    flags: wgpu::DownlevelFlags,
+    mut configure: impl FnMut(&wgpu::SurfaceConfiguration),
+    mut live_mailbox: impl FnMut(bool) -> bool,
+) {
+    let Some(format) = surface_format(backend, flags, applied.format) else {
+        return;
+    };
+    let raw = format.remove_srgb_suffix();
+    let metal = backend == wgpu::Backend::Metal;
+    // Browser canvases already expose the raw format. Only use the view Bevy acquired.
+    if backend == wgpu::Backend::BrowserWebGpu
+        || applied.color_space != wgpu::SurfaceColorSpace::Auto
+        || applied.usage != TextureUsages::RENDER_ATTACHMENT
+        || applied.view_formats.contains(&raw)
+        || (metal && !live_mailbox(false))
+    {
+        return;
+    }
+    applied.view_formats.push(raw);
+    configure(&applied);
+    if metal && !live_mailbox(true) {
+        applied.view_formats.clear();
+        configure(&applied);
+    }
+}
+
+/// Preserve Bevy's negotiated format and color space. Add only the alternate HUD view.
 pub(super) fn configure_surface(
-    mut windows: Query<(&ExtractedWindow, &mut SurfaceData)>,
+    windows: Query<(&ExtractedWindow, &SurfaceData)>,
     adapter: Option<Res<RenderAdapter>>,
     info: Option<Res<RenderAdapterInfo>>,
     device: Res<RenderDevice>,
@@ -123,59 +217,48 @@ pub(super) fn configure_surface(
     let (Some(adapter), Some(info)) = (adapter, info) else {
         return;
     };
-    for (window, mut data) in &mut windows {
-        let config = data.configuration();
-        let metal = info.backend == wgpu::Backend::Metal;
-        if !(data.is_added() || metal)
+    let flags = adapter.get_downlevel_capabilities().flags;
+    for (window, data) in &windows {
+        if data.needs_reconfiguration()
             || window.swap_chain_texture.is_some()
             || !window.is_drawable(device.limits().max_texture_dimension_2d)
-            || config.usage != TextureUsages::RENDER_ATTACHMENT
-            || config.color_space != wgpu::SurfaceColorSpace::Auto
         {
             continue;
         }
+        // Bevy retains its original descriptor. wgpu tracks the last configure per surface,
+        // including recovery with an identical size and present mode.
         let Some(surface) = data.surface() else {
             continue;
         };
-        let mode = config.present_mode;
-        if metal && !has_mailbox(surface, mode) {
-            if config.format == SCENE_BGRA_FORMAT.remove_srgb_suffix() {
-                data.set_format(&device, SCENE_BGRA_FORMAT, wgpu::SurfaceColorSpace::Auto);
-            }
-            continue;
-        }
-        let Some(format) = surface_format(info.backend, adapter.get_downlevel_capabilities().flags)
-        else {
+        let Some(applied) = surface.get_configuration() else {
             continue;
         };
-        let raw = format.remove_srgb_suffix();
-        if config.format != raw {
-            if !matches!(config.format, SCENE_COLOR_FORMAT | SCENE_BGRA_FORMAT) {
-                continue;
-            }
-            let caps = surface.get_capabilities(&adapter);
-            if !caps.usages.contains(config.usage)
-                || !caps.formats.contains(&raw)
-                || !caps
-                    .color_spaces(raw)
-                    .contains(wgpu::SurfaceColorSpaces::SRGB)
-            {
-                continue;
-            }
-            data.set_format(&device, raw, wgpu::SurfaceColorSpace::Auto);
-            // Reconfiguring recreates the pool and can itself fail back to a drawable.
-            if metal
-                && data
-                    .surface()
-                    .is_none_or(|surface| !has_mailbox(surface, mode))
-            {
-                data.set_format(&device, SCENE_BGRA_FORMAT, wgpu::SurfaceColorSpace::Auto);
-            }
-        }
+        let mode = applied.present_mode;
+        configure_views(
+            applied,
+            info.backend,
+            flags,
+            |config| device.configure_surface(surface, config),
+            |alternate| has_mailbox(surface, mode, alternate),
+        );
     }
 }
 
-/// The raw view is legal only when UNORM is the actual acquired format.
+/// Check the acquired image itself because Bevy can recreate the surface without the extra view.
+fn encoded_format(texture: &wgpu::Texture) -> Option<TextureFormat> {
+    let format = texture.format();
+    let raw = format.remove_srgb_suffix();
+    if raw == format {
+        return Some(raw);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if texture.as_core()?.descriptor().view_formats.contains(&raw) {
+        return Some(raw);
+    }
+    None
+}
+
+/// Both the raw attachment and the output view must match the scene.
 pub(super) fn output_pair(
     scene: TextureFormat,
     format: TextureFormat,
@@ -188,6 +271,11 @@ pub(super) fn output_pair(
         && !usage.contains(TextureUsages::TRANSIENT_ATTACHMENT)
 }
 
+/// Vulkan can resolve to the image's native transfer function even through an sRGB view.
+fn direct_resolve_supported(backend: wgpu::Backend, samples: u32, storage: TextureFormat) -> bool {
+    samples != 2 || backend != wgpu::Backend::Vulkan || storage.has_srgb_suffix()
+}
+
 /// A mask can read depth and a styled mask can also read the scene.
 fn mod_consumers(world: &World) -> bool {
     world.get_resource::<ModRenderScene>().is_some_and(|mods| {
@@ -195,7 +283,16 @@ fn mod_consumers(world: &World) -> bool {
     })
 }
 
-/// Excludes any pass that samples the resolved scene or needs its own colour transform.
+/// Both direct paths use the window's sRGB attachment with no intervening filter.
+fn direct_sdr(world: &World, view: Entity) -> bool {
+    nodes::sdr_output(world, view)
+        && ResolvedCompositingSpace::space(world.get(view)).is_none_or(|space| space.is_linear())
+        && world.get::<Smaa>(view).is_none()
+        && world.get::<CameraMotionBlur>(view).is_none()
+        && world.get::<MainPassResolutionOverride>(view).is_none()
+}
+
+/// A world drawn on the window cannot supply a resolved scene to later passes.
 fn direct_view(world: &World, view: Entity, samples: u32, format: TextureFormat) -> bool {
     matches!(samples, 1 | 2)
         && (samples == 1
@@ -203,11 +300,8 @@ fn direct_view(world: &World, view: Entity, samples: u32, format: TextureFormat)
                 .get_resource::<resolve_lut::ResolveLut>()
                 .and_then(|lut| lut.get(format))
                 .is_some())
-        && nodes::plain_output(world, view)
-        && ResolvedCompositingSpace::space(world.get(view)).is_none_or(|space| space.is_linear())
-        && world.get::<Smaa>(view).is_none()
-        && world.get::<CameraMotionBlur>(view).is_none()
-        && world.get::<MainPassResolutionOverride>(view).is_none()
+        && world.get::<RenderScaleOutput>(view).is_none()
+        && direct_sdr(world, view)
         && world
             .get_resource::<render_scene::ScreenOverlayScene>()
             .is_none_or(|overlay| overlay.layers.is_empty())
@@ -215,14 +309,23 @@ fn direct_view(world: &World, view: Entity, samples: u32, format: TextureFormat)
         && crate::hand_rig_render::node::permits_direct(world, samples, format)
 }
 
-/// Both the camera and the acquired texture must still match the prepared full-size scene.
+/// The upscaler reads the resolved world and writes the same SDR format at native size.
+fn direct_upscale(world: &World, view: Entity, samples: u32, extent: [u32; 2]) -> bool {
+    samples == 1
+        && world
+            .get::<RenderScaleOutput>(view)
+            .is_some_and(|scaled| scaled.0.to_array() == extent)
+        && direct_sdr(world, view)
+}
+
+/// Validate the acquired image before routing either the world or its upscale into it.
 fn direct_output(
     world: &World,
     view: Entity,
     camera: &ExtractedCamera,
     scene: &SceneTarget,
     ui: BatchUse,
-) -> Option<DirectOutput> {
+) -> Option<Output> {
     if !matches!(camera.target, Some(NormalizedRenderTarget::Window(_)))
         || camera.viewport.is_some()
         || matches!(camera.clear_color, ClearColorConfig::None)
@@ -234,26 +337,37 @@ fn direct_output(
     let target = world.get::<ViewTarget>(view)?;
     let output = target.out_texture()?;
     let texture = output.texture();
-    if !output_pair(
-        scene.format(),
-        texture.format(),
-        target.out_texture_view_format(),
-        texture.usage(),
-    ) || texture.size() != scene.texture.size()
+    let backend = world.get_resource::<RenderAdapterInfo>()?.backend;
+    let samples = scene.texture.sample_count();
+    if !direct_resolve_supported(backend, samples, texture.format())
+        || !output_pair(
+            scene.format(),
+            encoded_format(texture)?,
+            target.out_texture_view_format(),
+            texture.usage(),
+        )
         || texture.sample_count() != 1
         || texture.mip_level_count() != 1
         || surface_format(
-            world.get_resource::<RenderAdapterInfo>()?.backend,
+            backend,
             world
                 .get_resource::<RenderAdapter>()?
                 .get_downlevel_capabilities()
                 .flags,
+            scene.format(),
         ) != Some(scene.format())
-        || !direct_view(world, view, scene.texture.sample_count(), scene.format())
     {
         return None;
     }
-    DirectOutput::prepare(world, view, output, ui)
+    if direct_upscale(world, view, samples, crate::render_bounds::extent(output)) {
+        DirectOutput::prepare(world, view, output, ui).map(Output::Upscale)
+    } else if texture.size() == scene.texture.size()
+        && direct_view(world, view, samples, scene.format())
+    {
+        DirectOutput::prepare(world, view, output, ui).map(Output::Scene)
+    } else {
+        None
+    }
 }
 
 /// Later consumers of this view's depth in the native 3D schedule.
@@ -361,7 +475,7 @@ pub(super) fn plan(world: &mut World, mut cameras: Local<Option<Cameras>>) {
         _ => None,
     };
     // Colour can outlive world depth. Even a depth-free projected batch needs the samples.
-    let resolve = if output.is_some()
+    let resolve = if matches!(output, Some(Output::Scene(_)))
         && scene.texture.sample_count() == 2
         && world
             .get_resource::<render_scene::HandRigScene>()

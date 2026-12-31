@@ -91,6 +91,14 @@ fn reduced_layers_defer_full_output_to_the_upscaler_and_follow_resize() {
             "integer-load composite needs matching output pixels"
         );
     }
+    // The direct composite cannot apply the display's HDR transfer function.
+    world
+        .entity_mut(entity)
+        .insert(bevy::render::view::ViewDisplayTarget(
+            bevy::window::DisplayTarget::default().resolve(bevy::window::SurfaceColorSpace::Pq),
+        ));
+    world.run_system_once(prepare_ui_layers).unwrap();
+    assert!(!world.get::<UiLayerTexture>(entity).unwrap().direct_output);
 }
 
 /// Without a texture to compare while preparing, only a window's sole camera composites straight
@@ -306,6 +314,51 @@ fn unchanged_publication_pixels_reuse_across_revisions_but_motion_has_damage() {
         held.damage(&content, &current, [40; 2]),
         super::super::damage::UiDamage::Rect(UiScissor::new(7, 9, 14, 12))
     );
+}
+
+#[test]
+fn unrelated_vertex_patch_replays_the_whole_filtered_layer() {
+    use super::super::{
+        damage::{UiDamage, VertexUses},
+        layer::damage_for_passes,
+    };
+    let mut old = input();
+    let layer = Arc::make_mut(&mut old);
+    let plain = layer.batches[0];
+    let group = UiRenderBatch {
+        first_index: 3,
+        filter_group: Some(1),
+        ..plain
+    };
+    let composite = UiRenderBatch {
+        first_index: 6,
+        blend_mode: render_model::UI_BLEND_FILTER,
+        ..plain
+    };
+    layer.batches = Arc::from([plain, group, composite]);
+    layer.indices = Arc::from([0, 1, 2, 3, 4, 5, 3, 4, 5]);
+    let mut vertices = layer.vertices.repeat(2);
+    for vertex in &mut vertices[3..] {
+        vertex.position = vertex.position.map(|axis| axis + 15.0);
+    }
+    layer.vertices = vertices.into();
+    let mut next = Arc::clone(&old);
+    let changed = Arc::make_mut(&mut next);
+    changed.revision += 1;
+    Arc::make_mut(&mut changed.vertices)[0].position[0] = 8.0;
+    let patch = VertexUses::default().patch(&old, &next, std::slice::from_ref(&(0..1)));
+    let held = held(old);
+    let content = UiLayerContent {
+        revision: next.revision,
+        ..held.content.clone()
+    };
+    let rect = held.damage_with_patch(Some(&patch), &content, &next, next.viewport_size);
+    assert!(matches!(rect, UiDamage::Rect(_)));
+    let replay = |batches: &[UiRenderBatch]| damage_for_passes(rect, batches, true, |_| true);
+    assert_eq!(replay(&next.batches), UiDamage::Full);
+    assert_eq!(replay(&[plain, group]), UiDamage::Full);
+    assert_eq!(replay(&[plain, composite]), UiDamage::Full);
+    assert_eq!(replay(&[plain]), rect);
 }
 
 /// A layer whose next segment holds another batch replays only what that batch covers.

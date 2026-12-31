@@ -12,7 +12,7 @@ pub(super) const ROTATION_FRAME: u8 = 8;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MotionSampling {
-    frame_queries: Option<Arc<[u32]>>,
+    frame_queries: Option<Arc<[cache::Read]>>,
     uses_swell: bool,
     uses_rotation: bool,
     uses_walk: bool,
@@ -31,8 +31,10 @@ pub(crate) struct MotionSampling {
 }
 
 /// Resamples every channel of `bones` from both endpoints.
-pub(super) fn full_mask(bones: usize) -> Vec<[u8; 3]> {
-    vec![[TRANSLATION | ROTATION | SCALE | ROTATION_FRAME; 3]; bones]
+pub(super) fn full_mask(bones: usize, mask: &mut Vec<[u8; 3]>) -> &[[u8; 3]] {
+    mask.clear();
+    mask.resize(bones, [TRANSLATION | ROTATION | SCALE | ROTATION_FRAME; 3]);
+    mask
 }
 
 impl MotionSampling {
@@ -272,7 +274,7 @@ impl MotionSampling {
                 let extra = match frame_queries {
                     Some(queries) => queries
                         .len()
-                        .checked_mul(std::mem::size_of::<u32>())?
+                        .checked_mul(std::mem::size_of::<cache::Read>())?
                         .checked_add(2 * std::mem::size_of::<usize>())?,
                     None => 0,
                 };
@@ -290,7 +292,7 @@ impl MotionSampling {
     }
 
     /// Returns live-query dependencies analyzed with this exact rig and clip topology.
-    pub(super) fn frame_queries(&self) -> Option<Arc<[u32]>> {
+    pub(super) fn frame_queries(&self) -> Option<Arc<[cache::Read]>> {
         self.frame_queries.clone()
     }
 
@@ -313,9 +315,14 @@ impl MotionSampling {
         self.rig_scale
     }
 
-    /// A persona can add a blink controller after the motion plan was bound.
+    /// Persona controllers may be appended after the plan was bound.
+    pub(super) fn covers(&self, controllers: usize) -> bool {
+        self.controller_count == controllers
+    }
+
+    /// Only controllers covered by the plan can be omitted from a bone replay.
     pub(super) fn independent_pose(&self, controllers: usize) -> bool {
-        self.controller_count == controllers && !self.pose_effects && !self.rig_scale
+        self.covers(controllers) && !self.pose_effects && !self.rig_scale
     }
 
     /// Replaces only dependent scale slots, retaining the completed ordinary rig scale.
@@ -380,25 +387,28 @@ impl MotionSampling {
         clips: impl IntoIterator<Item = tick::WeightedClip>,
         geometry: Option<u32>,
     ) -> Vec<[u8; 3]> {
-        self.mask_with(
+        let mut mask = vec![[0; 3]; names.len()];
+        self.add_channels(
             assets,
-            names.len(),
             pose::ChannelBones::new(names),
             clips,
             geometry,
-        )
+            0,
+            &mut mask,
+        );
+        mask
     }
 
-    /// Builds an uncached union over `bones` slots, resolving channels through `channel_bones`.
-    fn mask_with<'a>(
+    /// Adds unbound channels, skipping any prefix already resolved by a prepared mask.
+    fn add_channels<'a>(
         &self,
         assets: &'a RuntimeEntityAssets,
-        bones: usize,
         mut channel_bones: pose::ChannelBones<'a>,
         clips: impl IntoIterator<Item = tick::WeightedClip>,
         geometry: Option<u32>,
-    ) -> Vec<[u8; 3]> {
-        let mut mask = vec![[0; 3]; bones];
+        first_bone: usize,
+        mask: &mut [[u8; 3]],
+    ) {
         for weighted in clips {
             let weighted = match geometry {
                 Some(geometry) => match render::clip_for_layer(assets, weighted, geometry) {
@@ -415,7 +425,9 @@ impl MotionSampling {
             let first = clip.first_channel as usize;
             for channel in &assets.animation_channels()[first..first + clip.channel_count as usize]
             {
-                let index = channel_bones.resolve(channel);
+                let index = channel_bones
+                    .resolve(channel)
+                    .filter(|&index| index >= first_bone);
                 let Some(bone) = index.and_then(|index| mask.get_mut(index)) else {
                     continue;
                 };
@@ -453,7 +465,6 @@ impl MotionSampling {
                 }
             }
         }
-        mask
     }
 }
 

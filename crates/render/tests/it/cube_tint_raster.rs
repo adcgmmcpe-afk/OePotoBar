@@ -121,6 +121,7 @@ fn atlas(gpu: &Gpu) -> wgpu::TextureView {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
         view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
     });
     let texels = (0..32)
@@ -332,7 +333,8 @@ fn lighting_slot(index: u32) -> u32 {
 /// Production-encoded terrain buffers drawing one independently visible cell per case.
 struct Fixture {
     gpu: Gpu,
-    buffers: [wgpu::Buffer; 13],
+    buffers: [wgpu::Buffer; 12],
+    lightmap: wgpu::TextureView,
     native_atlas: wgpu::TextureView,
     sampler: wgpu::Sampler,
     native_sampler: wgpu::Sampler,
@@ -432,10 +434,10 @@ impl Fixture {
             gpu.words(&[1, 0.25_f32.to_bits(), 0, 0], uniform),
             gpu.words(&crate::solid_terrain_raster::lighting_words(CASES), storage),
             gpu.buffer(&atmosphere, uniform),
-            gpu.lightmap(bytemuck::cast_slice(
-                &render_model::LightmapInputs::default().build(),
-            )),
         ];
+        let lightmap = gpu.lightmap(bytemuck::cast_slice(
+            &render_model::LightmapInputs::default().build(),
+        ));
         let native_atlas = atlas(&gpu);
         let sampler = gpu.device.create_sampler(&Default::default());
         let native_sampler = gpu
@@ -444,6 +446,7 @@ impl Fixture {
         Self {
             gpu,
             buffers,
+            lightmap,
             native_atlas,
             sampler,
             native_sampler,
@@ -465,7 +468,6 @@ impl Fixture {
             clock,
             streams,
             atmosphere,
-            lightmap_buffer,
         ] = &self.buffers;
         let atlas = || wgpu::BindingResource::TextureView(&self.native_atlas);
         [
@@ -485,7 +487,7 @@ impl Fixture {
                 crate::material_shader::BIOME_QUERY_TABLES_BINDING,
                 query_tables.as_entire_binding(),
             ),
-            (lightmap, lightmap_buffer.as_entire_binding()),
+            (lightmap, wgpu::BindingResource::TextureView(&self.lightmap)),
             (material_shader::NATIVE_LEAF_TEXTURE_BINDINGS[0], atlas()),
             (material_shader::NATIVE_LEAF_TEXTURE_BINDINGS[1], atlas()),
             (material_shader::NATIVE_LEAF_TEXTURE_BINDINGS[2], atlas()),
@@ -660,10 +662,7 @@ pub(super) fn tint_gpu(name: &str) -> Option<Gpu> {
     Gpu::for_fixture_with_limits(name, wgpu::Features::empty(), limits)
 }
 
-/// One-block faces of mixed, swamp and invalid records take the vertex blend. The production
-/// bake kernel fills their cache entries, and reading them must draw exactly the uncached
-/// pixels; the cached vertex shader carries no blend, so a zeroed or cleared entry draws
-/// those faces untinted until its bake lands, and a valid entry is what the face draws.
+/// Baked and pending one-block faces must match the uncached blend in the same draw.
 #[test]
 fn baked_one_block_tints_draw_the_uncached_blend() {
     let name = "one-block tint cache raster";
@@ -721,8 +720,16 @@ fn baked_one_block_tints_draw_the_uncached_blend() {
         render() == expected,
         "baked entries draw the uncached blend"
     );
-    // The untinted reference: every valid entry replaced by white, independently of what a
-    // zeroed or cleared entry draws.
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let mixed: Vec<_> = fixture_jobs(&cache).into_iter().step_by(2).collect();
+    tint_bake_plan::clear(&mut encoder, &cache, &mixed);
+    gpu.queue.submit([encoder.finish()]);
+    assert!(
+        render() == expected,
+        "pending neighbours blend alongside cached faces"
+    );
+
+    // White entries distinguish a valid cache hit from a miss.
     let untinted_entries: Vec<u32> = entries
         .iter()
         .flat_map(|entry| {
@@ -743,8 +750,8 @@ fn baked_one_block_tints_draw_the_uncached_blend() {
     gpu.queue
         .write_buffer(&cache, 0, bytemuck::cast_slice(&vec![0; CASES * 4]));
     assert!(
-        render() == untinted,
-        "a zeroed cache draws one-block faces untinted in the cached vertex shader"
+        render() == expected,
+        "a zeroed cache takes the original vertex blend"
     );
     let poisoned: Vec<u32> = entries
         .iter()
@@ -765,15 +772,15 @@ fn baked_one_block_tints_draw_the_uncached_blend() {
     );
     assert!(
         poisoned_render != untinted,
-        "valid entries draw their own tint, not the untinted fallback"
+        "valid entries draw their own tint"
     );
-    // A reused slot whose bake cannot run yet is cleared, and draws untinted until it lands.
+    // Clear a recycled slot before its new bake can run.
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     tint_bake_plan::clear(&mut encoder, &cache, &fixture_jobs(&cache));
     gpu.queue.submit([encoder.finish()]);
     assert!(
-        render() == untinted,
-        "cleared entries draw untinted until their bake lands"
+        render() == expected,
+        "cleared entries blend until their bake lands"
     );
 }
 
@@ -832,13 +839,9 @@ pub(super) fn bake(
             compilation_options: Default::default(),
             cache: None,
         });
-    // Seven workgroups per axis: six layers of seven rows reach 42 job slots for 36 jobs, so
-    // the overshooting slots must stop at the header's count instead of baking stale jobs.
-    let limit = 7;
-    let jobs: Vec<_> = jobs
-        .into_iter()
-        .flat_map(|job| tint_bake_plan::split(job, limit))
-        .collect();
+    // Spill into Z with extra lanes to check the header rejects stale jobs.
+    let limit = 8;
+    let jobs: Vec<_> = jobs.into_iter().flat_map(tint_bake_plan::split).collect();
     assert!(jobs.len() <= tint_bake_plan::reach(limit));
     let capacity = tint_bake_plan::INITIAL_JOB_CAPACITY;
     assert!(jobs.len() < capacity as usize);

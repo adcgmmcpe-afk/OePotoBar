@@ -13,16 +13,16 @@ pub use player_identity::{valid_oepotobar_uuid, valid_oepotobar_xuid};
 mod oepotobar_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oepotobar_api::{
-    OePotoBarApiConfig, OePotoBarLookup, configure_oepotobar_api, lookup_oepotobar_players,
-    oepotobar_mods, remove_oepotobar_mod, sync_oepotobar_players,
+    OePotoBarApiConfig, OePotoBarLookup, WebsiteLinkStatus, configure_oepotobar_api, link_website,
+    lookup_oepotobar_players, oepotobar_mods, remove_oepotobar_mod, sync_oepotobar_players,
 };
 /// Shared values and wire enums for the Rust and Go bridge.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub mod contract;
 pub use contract::{
     AuthState, Backend, ConnectStage, ConnectTarget, GameMode, LanWorld, Lifecycle, MAX_FRAME_LEN,
-    OePotoBarRelease, PackAcquisition, PackApplication, PackDownstreamOutcome, PackOffer,
-    Transport, WorldState,
+    OePotoBarRelease, PackAcquisition, PackApplication, PackDownstreamOutcome, PackExperiment,
+    PackMetadata, PackOffer, Transport, WorldState,
 };
 #[cfg(not(target_arch = "wasm32"))]
 mod endpoint;
@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn connect_session(socket_dir: &Path) -> anyhow::Result<(FramedReader, FrameQueue)> {
     let stream = endpoint::connect(socket_dir, endpoint::EndpointKind::Session).await?;
-    Ok(crate::framed::queued(stream, MAX_FRAME_LEN))
+    Ok(crate::framed::queued(stream, FrameLimits::CLIENT))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -62,9 +62,9 @@ pub use account::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use endpoint::listener::SessionListener;
 pub use error::BridgeError;
-pub use framed::BridgeCodec;
 #[cfg(not(target_arch = "wasm32"))]
 pub use framed::FramedStream;
+pub use framed::{BridgeCodec, FrameLimits};
 pub use framed::{FrameQueue, FrameRead, FrameWritten, FramedReader};
 #[cfg(not(target_arch = "wasm32"))]
 pub use status::{

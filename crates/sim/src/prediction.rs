@@ -11,7 +11,6 @@ use crate::{
 struct PredictedFrame {
     input: MovementInput,
     state: PlayerState,
-    world: Option<crate::CollisionSnapshot>,
 }
 
 /// Finds a retained tick by offset, falling back to ordered lookup across gaps.
@@ -140,11 +139,6 @@ impl PredictionHistory {
         Some(&self.frames[self.index(tick)?].state)
     }
 
-    /// Returns the immutable world retained for a tick, when its adapter supports snapshots.
-    pub fn world_at(&self, tick: u64) -> Option<&crate::CollisionSnapshot> {
-        self.frames[self.index(tick)?].world.as_ref()
-    }
-
     /// Returns the exact input recorded for one retained tick's prediction.
     ///
     /// Correction replays re-feed these inputs verbatim, so callers rebuilding
@@ -207,7 +201,6 @@ impl PredictionHistory {
         self.frames.push_back(PredictedFrame {
             input,
             state: state.clone(),
-            world: world.snapshot(),
         });
         Ok(result)
     }
@@ -215,9 +208,10 @@ impl PredictionHistory {
     /// Replaces the retained post-tick state at the correction tick and
     /// deterministically replays every later retained input.
     ///
-    /// Palette worlds replay their retained snapshots. Other adapters must supply
-    /// the original world or an equivalent snapshot. Packet-specific
-    /// eye/feet and delta interpretation belongs at the protocol boundary.
+    /// As in vanilla, a replayed tick moves among the block shapes it first met and also repeats
+    /// the damping of the block stood on and the lift of a replaced floor. It reads everything
+    /// else, and shapes outside the first move's reach, from `world` as it is now. Packet-specific eye/feet and delta
+    /// interpretation belongs at the protocol boundary.
     pub fn rewind_and_replay(
         &mut self,
         current: &mut PlayerState,
@@ -291,7 +285,7 @@ impl PredictionHistory {
         )
     }
 
-    /// Rebuilds controller decisions before each tick against its retained world.
+    /// Rebuilds controller decisions before each tick.
     pub fn rewind_and_replay_prepared(
         &mut self,
         current: &mut PlayerState,
@@ -322,6 +316,10 @@ impl PredictionHistory {
         let mut replayed_state = corrected.clone();
         let mut replayed = Vec::with_capacity(replayed_ticks);
         let mut ticks = Vec::with_capacity(replayed_ticks);
+        // Replayed ticks meet pistons where they stand now, like every other block.
+        if let Some(newest) = self.newest_tick() {
+            world.begin_tick(newest);
+        }
         // Later writes at the same tick replace earlier velocities.
         let mut velocities = Vec::new();
         if !overlays.is_empty() {
@@ -336,33 +334,14 @@ impl PredictionHistory {
             }
         }
         for (offset, frame) in self.frames.range(index + 1..).enumerate() {
-            let simulated_tick = frame.state.tick;
             if let Some(&Some(velocity)) = velocities.get(offset) {
                 replayed_state.velocity = *velocity;
             }
             let mut input = frame.input;
-            let retained_world: &dyn CollisionWorld = frame
-                .world
-                .as_ref()
-                .map_or(world as &dyn CollisionWorld, |snapshot| snapshot);
-            // Controller decisions read the world as the preceding tick left it, as live
-            // prediction does.
-            if let Some(snapshot) = &frame.world
-                && let Some(preceding) = simulated_tick.checked_sub(1)
-            {
-                snapshot.begin_tick(preceding);
-            }
-            prepare(
-                &mut replayed_state,
-                &mut input,
-                retained_world,
-                ticks.last(),
-            )?;
-            let tick = if let Some(snapshot) = &frame.world {
-                simulator.tick_with_controls(&mut replayed_state, input, snapshot)?
-            } else {
-                simulator.tick_with_controls(&mut replayed_state, input, world)?
-            };
+            prepare(&mut replayed_state, &mut input, world, ticks.last())?;
+            replayed_state.repeat_terrain(&frame.state);
+            let tick = simulator.tick_as_shown(&mut replayed_state, input, world)?;
+            replayed_state.replayed_terrain = None;
             replayed.push((input, replayed_state.clone()));
             ticks.push(tick);
         }
@@ -401,7 +380,6 @@ mod tests {
                 ..Default::default()
             },
             state,
-            world: None,
         }
     }
 

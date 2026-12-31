@@ -96,6 +96,7 @@ type AuthV1 struct {
 	VerificationURI string `json:"verification_uri,omitempty"`
 	UserCode        string `json:"user_code,omitempty"`
 	Gamertag        string `json:"gamertag,omitempty"`
+	XUID            string `json:"xuid,omitempty"` // needs no request while the saved access token is valid
 	Reason          string `json:"reason,omitempty"`
 }
 
@@ -118,6 +119,8 @@ type EventsV1 struct {
 	ServerTrust *ServerTrustPrompt `json:"server_trust,omitempty"`
 	// OePotoBarRelease is the newest release the OePotoBar API announced on the client's channel.
 	OePotoBarRelease *OePotoBarReleaseV1 `json:"oepotobar_release,omitempty"`
+	// OePotoBarServersRevision is the newest server directory revision the OePotoBar API announced.
+	OePotoBarServersRevision uint64 `json:"oepotobar_servers_revision,omitempty"`
 }
 
 // ConnectProgress is the preparing join's stage; an empty Stage means no join is being prepared.
@@ -165,8 +168,27 @@ func isServiceMethod(method string) bool {
 // SetAuth publishes the sign-in state.
 func (store *Store) SetAuth(auth AuthV1) {
 	store.mu.Lock()
+	if auth.State != store.auth.State || auth.XUID != store.auth.XUID {
+		if store.cancelAuth != nil {
+			store.cancelAuth()
+			store.authContext, store.cancelAuth = nil, nil
+		}
+		if auth.State == AuthSignedIn && auth.XUID != "" {
+			store.authContext, store.cancelAuth = context.WithCancel(context.Background())
+		}
+	}
 	store.auth = auth
 	store.mu.Unlock()
+}
+
+// signInContext identifies the current sign-in and ends when that account is withdrawn.
+func (store *Store) signInContext(xuid string) context.Context {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	if store.auth.XUID != xuid {
+		return nil
+	}
+	return store.authContext
 }
 
 // Auth returns the sign-in state.
@@ -188,7 +210,7 @@ func (store *Store) ObserveDisconnect(reason int32, message string) {
 func (store *Store) Events() EventsV1 {
 	store.mu.RLock()
 	defer store.mu.RUnlock()
-	events := EventsV1{SchemaVersion: bridgecontract.ControlSchemaVersion, Auth: store.auth}
+	events := EventsV1{SchemaVersion: bridgecontract.ControlSchemaVersion, Auth: store.auth, OePotoBarServersRevision: store.oepotobarServers}
 	if store.disconnect != nil {
 		pending := *store.disconnect
 		events.Disconnect = &pending

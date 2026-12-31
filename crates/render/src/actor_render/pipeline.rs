@@ -199,7 +199,16 @@ impl ActorPipeline {
         view: (Msaa, TextureFormat),
         rig: &render_model::ActorRigRenderFrame,
     ) -> Option<()> {
+        // Within this call the raster table and view are fixed. Repeated layers can skip
+        // hashing the full render state. Collisions merely fall back to the session set.
+        let mut recent = [None; 16];
         for instance in rig.instances.iter() {
+            let key = (instance.material, instance.raster);
+            let slot = (instance.material ^ instance.raster) as usize % recent.len();
+            if recent[slot] == Some(key) {
+                continue;
+            }
+            recent[slot] = Some(key);
             let Some(&raster) = rig.rasters.get(instance.raster as usize) else {
                 continue;
             };
@@ -236,24 +245,26 @@ impl ActorPipeline {
         self.motion_ids.get(&key.contract()).copied()
     }
 
-    /// Loading completes only when both color and eligible motion pipelines are compiled.
+    /// World entry waits only while the cache can still produce a color or motion pipeline.
     pub(super) fn ready(&self, cache: &PipelineCache, msaa: Msaa, format: TextureFormat) -> bool {
-        self.ready_with((msaa, format), |id| cache.get_render_pipeline(id).is_some())
+        self.ready_with((msaa, format), |id| {
+            !crate::pipeline_warmup::cache_pending(cache, id)
+        })
     }
 
     /// Polls each distinct pipeline once, including pipelines invalidated by a shader reload.
     pub(super) fn ready_with(
         &self,
         view: (Msaa, TextureFormat),
-        mut compiled: impl FnMut(CachedRenderPipelineId) -> bool,
+        mut settled: impl FnMut(CachedRenderPipelineId) -> bool,
     ) -> bool {
         self.prewarmed
             .get(&view)
-            .is_some_and(|ids| ids.iter().copied().all(&mut compiled))
+            .is_some_and(|ids| ids.iter().copied().all(&mut settled))
             && self
                 .session_prewarmed
                 .get(&view)
-                .is_none_or(|ids| ids.iter().copied().all(&mut compiled))
+                .is_none_or(|ids| ids.iter().copied().all(&mut settled))
     }
 }
 
@@ -672,8 +683,10 @@ impl ActorPipelineKey {
             _ => assets::EntityRenderMaterial::Default,
         };
         let format = if super::phase::sorted(self.material, &raster)
-            && crate::chunk::transparent::gamma_pass::admitted(!self.format.is_srgb(), self.msaa)
-        {
+            && crate::chunk::transparent::gamma_pass::admitted(
+                !self.format.has_srgb_suffix(),
+                self.msaa,
+            ) {
             self.format.remove_srgb_suffix()
         } else {
             self.format
@@ -761,7 +774,10 @@ impl Specializer<RenderPipeline> for ActorPipelineSpecializer {
         }
         // Sorted-pass spans share the transparent pass's gamma-encoded target.
         if super::phase::sorted(key.material, &key.raster())
-            && crate::chunk::transparent::gamma_pass::admitted(!key.format.is_srgb(), key.msaa)
+            && crate::chunk::transparent::gamma_pass::admitted(
+                !key.format.has_srgb_suffix(),
+                key.msaa,
+            )
         {
             fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
                 "ACTOR_GAMMA_BLEND".into(),

@@ -121,6 +121,7 @@ impl MotionView {
                 dimension: TextureDimension::D2,
                 format: MOTION_FORMAT,
                 usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             })
         })?;
@@ -158,7 +159,7 @@ pub(crate) fn prepare(
     depth: &ViewDepthStencilTexture,
     format: TextureFormat,
     device: &RenderDevice,
-    queue: &RenderQueue,
+    mut write_buffer: impl FnMut(&Buffer, &[u8]),
     cache: &PipelineCache,
 ) {
     let Some((frame, gpu, pipeline)) = frame
@@ -203,7 +204,7 @@ pub(crate) fn prepare(
     let Some(instances_changed) = state.instances.upload(
         device,
         bytemuck::cast_slice(&state.history.instances),
-        |buffer, bytes| queue.profiled_write_buffer(buffer, 0, bytes),
+        &mut write_buffer,
     ) else {
         return;
     };
@@ -213,7 +214,7 @@ pub(crate) fn prepare(
     let Some(bones_changed) = state.bones.upload(
         device,
         bytemuck::cast_slice(&state.history.bones),
-        |buffer, bytes| queue.profiled_write_buffer(buffer, 0, bytes),
+        &mut write_buffer,
     ) else {
         return;
     };

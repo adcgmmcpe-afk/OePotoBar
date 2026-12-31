@@ -1,14 +1,12 @@
 use render_api::PoseGeneration;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use actor_animation::ActorRigSnapshot;
 use assets::EntityRigFallback;
 use client_world::{ActorSnapshot, PlayerProfile};
 use protocol::{ActorKind, PlayerSkin};
 use render_api::SkinRgba8;
-use render_model::{
-    ACTOR_LAYER_BODY, ActorSkinPixels, EntityRigId, RenderBoneTransform, default_actor_skin_rgba8,
-};
+use render_model::{ActorSkinPixels, EntityRigId, RenderBoneTransform, default_actor_skin_rgba8};
 use {
     render_model::{
         ActorArtworkLocation, ActorArtworkPages, ActorCullView, ActorRenderIdentity,
@@ -33,8 +31,8 @@ use boat::boat_hurt_tilted;
 pub use model_frame::ModelFrame;
 pub(crate) use model_frame::RigPlacement;
 mod residency;
+pub use residency::BatchArtwork;
 use residency::SkinAdmission;
-pub(crate) use residency::SkinReservations;
 use thrown_trident::present_thrown_trident;
 mod tick_cache;
 pub use tick_cache::PoseConversions;
@@ -57,23 +55,12 @@ pub struct ActorRigPresentation {
     pub model_frame: ModelFrame,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ActorPresentationBatch {
     pub submissions: Vec<ActorRigSubmission>,
     /// One native-sized square RGBA8 skin per frame-local texture layer index.
     pub skin_layers: Vec<SkinRgba8>,
-    pub artwork: HashMap<ActorRenderIdentity, ActorArtworkLocation>,
-}
-
-impl ActorPresentationBatch {
-    /// The runtime-skin flag for an admitted body, or none when controllers cannot style it.
-    pub(crate) fn body_render_skin(&self, body: &ActorRigSubmission) -> Option<bool> {
-        let catalog_artwork = self.artwork.contains_key(&body.input.identity);
-        let runtime_skin =
-            !catalog_artwork && (body.texture_layer as usize) < self.skin_layers.len();
-        (body.input.identity.layer == ACTOR_LAYER_BODY && (catalog_artwork || runtime_skin))
-            .then_some(runtime_skin)
-    }
+    pub artwork: BatchArtwork,
 }
 
 /// Publishes `batch`; its frame-local skin indices become the scene's stable skin slots.
@@ -114,7 +101,9 @@ pub(crate) fn rig_with_equipment_may_be_visible(
     ) else {
         return true;
     };
-    let Some(authored) = admission::layered_culling_bounds(rig, actor, frame.as_deref()) else {
+    let Some((authored, measured)) =
+        admission::layered_culling_bounds(rig, actor, frame.as_deref())
+    else {
         return true;
     };
     // Per-axis scale and the death tilt never lengthen the up axis past the largest axis scale.
@@ -146,7 +135,8 @@ pub(crate) fn rig_with_equipment_may_be_visible(
         return false;
     }
     let (low, high) = bounds.at(origin, scale);
-    !occluded(low, high)
+    !measured
+        || !occluded(low, high)
         || frame.map_or_else(
             || {
                 rig.render.iter().any(|layer| {
@@ -621,17 +611,21 @@ pub fn select_actor_presentations_for_view(
         selected.push(remote);
     }
 
-    let mut artwork = HashMap::with_capacity(selected.len());
+    let mut artwork = BatchArtwork::for_bodies(selected.len());
     let mut skins = SkinAdmission::for_bodies(&selected);
     let mut submissions = Vec::with_capacity(selected.len());
     for mut presentation in selected {
-        if presentation.submission.route == ActorRigRoute::NoDraw {
+        let hidden = presentation.submission.route == ActorRigRoute::NoDraw;
+        artwork.push(
+            presentation.submission.input.identity,
+            if hidden { None } else { presentation.artwork },
+        );
+        if hidden {
             presentation.submission.texture_layer = u32::MAX;
             submissions.push(presentation.submission);
             continue;
         }
-        if let Some(location) = presentation.artwork {
-            artwork.insert(presentation.submission.input.identity, location);
+        if presentation.artwork.is_some() {
             submissions.push(presentation.submission);
             continue;
         }
@@ -650,6 +644,8 @@ pub fn select_actor_presentations_for_view(
         presentation.submission.texture_layer = layer;
         submissions.push(presentation.submission);
     }
+    artwork.skin_bytes = skins.bytes;
+    artwork.skin_count = skins.layers.len();
     ActorPresentationBatch {
         submissions,
         skin_layers: skins.layers,
@@ -670,10 +666,10 @@ pub fn attach_layers<Context>(
 ) {
     for index in 0..batch.submissions.len() {
         let body = &batch.submissions[index];
-        for layer in layers_for(context, body, batch.body_render_skin(body)) {
+        for layer in layers_for(context, body, batch.body_render_skin(index)) {
             batch
                 .artwork
-                .insert(layer.submission.input.identity, layer.location);
+                .push(layer.submission.input.identity, Some(layer.location));
             batch.submissions.push(layer.submission.clone());
         }
     }
@@ -871,7 +867,7 @@ fn player_route_and_skin(
 }
 
 /// The native-sized skin a player's body draws with.
-pub(crate) fn player_skin(actor: &ActorSnapshot, profile: Option<&PlayerProfile>) -> SkinRgba8 {
+fn player_skin(actor: &ActorSnapshot, profile: Option<&PlayerProfile>) -> SkinRgba8 {
     profile
         .filter(|profile| profile.unique_id == actor.unique_id)
         .and_then(|profile| match &profile.skin {
@@ -882,7 +878,7 @@ pub(crate) fn player_skin(actor: &ActorSnapshot, profile: Option<&PlayerProfile>
                     rgba8: skin.rgba8.clone(),
                 })
             }
-            PlayerSkin::Unavailable(_) => None,
+            PlayerSkin::Packed(_) | PlayerSkin::Unavailable(_) => None,
         })
         .unwrap_or_else(default_actor_skin_rgba8)
 }
