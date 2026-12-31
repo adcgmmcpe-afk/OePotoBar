@@ -24,30 +24,30 @@ struct Limb {
 
 const ARM: &[Joint] = &[
     Joint {
-        name: "oepotobar_elbow",
+        name: "cinnabar_elbow",
         pivot: -5.0,
         covers: -25.0 / 3.0..-25.0 / 6.0,
     },
     Joint {
-        name: "oepotobar_wrist",
+        name: "cinnabar_wrist",
         pivot: -25.0 / 3.0,
         covers: f32::NEG_INFINITY..-7.5,
     },
 ];
 const LEG: &[Joint] = &[
     Joint {
-        name: "oepotobar_knee",
+        name: "cinnabar_knee",
         pivot: -6.0,
         covers: -10.0..-5.0,
     },
     Joint {
-        name: "oepotobar_ankle",
+        name: "cinnabar_ankle",
         pivot: -10.0,
         covers: f32::NEG_INFINITY..-8.0,
     },
 ];
 const SPINE: &[Joint] = &[Joint {
-    name: "oepotobar_spine",
+    name: "cinnabar_spine",
     pivot: -6.0,
     covers: f32::NEG_INFINITY..-5.5,
 }];

@@ -4,8 +4,6 @@ use std::collections::HashSet;
 #[test]
 fn only_tintable_controls_get_masks() {
     let mut expected = HashSet::from([
-        SWITCH_ON_IMAGE,
-        SWITCH_OFF_IMAGE,
         CHEVRON_LEFT_IMAGE,
         CHEVRON_UP_IMAGE,
         CHEVRON_DOWN_IMAGE,

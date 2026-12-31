@@ -210,8 +210,16 @@ pub struct Collider {
 
 /// Whether a torso or leg bone, by the first part of its name.
 fn keeps_gap(name: &str) -> bool {
-    let root = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
-    root == "body" || root == "jacket" || root.ends_with("leg") || root.ends_with("pants")
+    let root = name.split('.').next().unwrap_or(name).as_bytes();
+    let ends_with = |suffix: &[u8]| {
+        root.len()
+            .checked_sub(suffix.len())
+            .is_some_and(|start| root[start..].eq_ignore_ascii_case(suffix))
+    };
+    root.eq_ignore_ascii_case(b"body")
+        || root.eq_ignore_ascii_case(b"jacket")
+        || ends_with(b"leg")
+        || ends_with(b"pants")
 }
 
 /// Convert the renderer's row-major placement to an affine matrix.

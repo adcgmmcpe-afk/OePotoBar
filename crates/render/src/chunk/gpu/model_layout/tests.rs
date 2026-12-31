@@ -137,16 +137,91 @@ fn separate_references_on_a_shared_block_boundary_cannot_swap() {
 #[test]
 fn placed_bounds_include_random_displacement_and_fail_closed_for_oversized_packs() {
     let mut quad = face(0, 0);
-    let draw = PackedModelDrawRef::new(0, 0);
+    let materials = [Material::unvaried()];
     let prefix = PackedQuadLighting::offset_prefix([-0.125, 0.0, 0.125]);
     let transform = meshing::MODEL_REF_FLAG_RANDOM_OFFSET;
     assert_eq!(
-        placed_bounds(transform, 2, &prefix, 0, &quad, draw),
+        placed_bounds(
+            transform,
+            2,
+            &prefix,
+            0,
+            TurnedFace::new(&quad, 0, false, &materials)
+        ),
         [[-1, 0, 0], [1, 1, 2]]
     );
     quad.positions[2][0] = i16::MAX;
     assert_eq!(
-        placed_bounds(transform, 2, &prefix, 0, &quad, draw),
+        placed_bounds(
+            transform,
+            2,
+            &prefix,
+            0,
+            TurnedFace::new(&quad, 0, false, &materials)
+        ),
         UNBOUNDED
     );
+}
+
+/// Bounds straight from the four placed corners, as every draw computed them before the memo.
+fn reference_bounds(
+    transform: u32,
+    offset: [f32; 3],
+    flags: u32,
+    quad: &assets::ModelQuad,
+) -> Bounds {
+    let block = [0, 4, 8].map(|shift| ((transform >> shift) & 15) as i32);
+    if flags & assets::MODEL_TEMPLATE_FLAG_BAMBOO != 0 {
+        return [block.map(|v| v - 2), block.map(|v| v + 3)];
+    }
+    let scale = f32::from(assets::MODEL_POSITION_SCALE);
+    let mut result = [[i32::MAX; 3], [i32::MIN; 3]];
+    for position in quad.positions {
+        let corner = meshing::turn_model_position(position, transform >> 12);
+        for axis in 0..3 {
+            let value = f32::from(corner[axis]) / scale + offset[axis] + block[axis] as f32;
+            result[0][axis] = result[0][axis].min(value.floor() as i32);
+            result[1][axis] = result[1][axis].max(value.ceil() as i32);
+        }
+    }
+    result
+}
+
+#[test]
+fn remembered_faces_place_exactly_like_their_own_corners() {
+    let mut tilted = face(0, 0);
+    tilted.positions = [[-37, 3, 250], [16, 128, 256], [511, 200, -1], [90, 0, 0]];
+    // More quads than memo slots, so faces also displace one another.
+    let quads: Vec<_> = (0..600)
+        .map(|index| {
+            let mut quad = if index % 2 == 0 { face(0, 0) } else { tilted };
+            quad.positions[0][1] = index as i16 - 200;
+            quad
+        })
+        .collect();
+    let materials = [Material::unvaried()];
+    let mut faces = FaceMemo::default();
+    let shift = [-0.125, 0.0, 0.2];
+    let prefix = PackedQuadLighting::offset_prefix(shift);
+    let shift = PackedQuadLighting::offset_from_prefix(prefix);
+    for pass in 0..2 {
+        for (index, quad) in quads.iter().enumerate() {
+            for turn in 0..16u32 {
+                let cell = (index as u32 * 7 + turn) & 0xfff;
+                for random in [0, meshing::MODEL_REF_FLAG_RANDOM_OFFSET] {
+                    for flags in [0, assets::MODEL_TEMPLATE_FLAG_BAMBOO] {
+                        let transform = cell | turn << 12 | random;
+                        let offset = if random == 0 { [0.0; 3] } else { shift };
+                        let known =
+                            faces.get(index as u32, transform >> 12, false, &quads, &materials);
+                        assert_eq!(
+                            placed_bounds(transform, 2, &prefix, flags, known),
+                            reference_bounds(transform, offset, flags, quad),
+                            "pass {pass} quad {index} turn {turn}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

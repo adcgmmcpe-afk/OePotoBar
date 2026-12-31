@@ -31,6 +31,7 @@ pub(in crate::chunk) fn overlaps(a: Bounds, b: Bounds) -> bool {
 pub(in crate::chunk) struct ModelPartition {
     solid: Vec<PackedModelDrawRef>,
     cutout: Vec<PackedModelDrawRef>,
+    faces: FaceMemo,
 }
 
 impl ModelPartition {
@@ -70,22 +71,28 @@ impl ModelPartition {
     ) -> ModelLayout {
         self.solid.clear();
         self.cutout.clear();
+        self.faces.clear();
         let mut layout = ModelLayout::default();
         let mut earlier = CutoutCells::default();
+        let mut inserted = None; // the faces of one plant often share their box
         for &draw in draws {
             let [transform, id, light, _] = refs[draw.words()[0] as usize].words();
             let template = templates[id as usize];
-            let quad = &quads[(template.quad_start + draw.quad_index()) as usize];
-            let bounds = placed_bounds(transform, light, lighting, template.flags, quad, draw);
-            let solid = bounds != UNBOUNDED
-                && quad.flags & assets::MODEL_QUAD_FLAG_TWO_SIDED == 0
-                && meshing::is_single_sided_opaque(materials, quad.material)
-                && materials[quad.material as usize].flags & assets::MATERIAL_FLAG_ALPHA_BLEND == 0
-                && !earlier.intersects(bounds);
+            let face = self.faces.get(
+                template.quad_start + draw.quad_index(),
+                transform >> 12,
+                draw.surface_patch().is_some(),
+                quads,
+                materials,
+            );
+            let bounds = placed_bounds(transform, light, lighting, template.flags, face);
+            let solid = face.solid && bounds != UNBOUNDED && !earlier.intersects(bounds);
             let run = if solid {
                 &mut self.solid
             } else {
-                earlier.insert(bounds);
+                if inserted.replace(bounds) != Some(bounds) {
+                    earlier.insert(bounds);
+                }
                 &mut self.cutout
             };
             let units = &mut layout.bounds[usize::from(!solid)];
@@ -101,35 +108,81 @@ impl ModelPartition {
     }
 }
 
-/// Rounds outwards after the shader's turn and displacement. Patches stay in the full face.
-fn placed_bounds(
-    transform: u32,
-    light: u32,
-    lighting: &[PackedQuadLighting],
-    flags: u32,
-    quad: &assets::ModelQuad,
-    draw: PackedModelDrawRef,
-) -> Bounds {
-    let block = [0, 4, 8].map(|shift| ((transform >> shift) & 15) as i32);
-    let mut offset = [0.0; 3];
-    if transform & meshing::MODEL_REF_FLAG_RANDOM_OFFSET != 0 {
-        let base = light as usize;
-        offset = PackedQuadLighting::offset_from_prefix([lighting[base - 2], lighting[base - 1]]);
+/// What every placement of one turned face shares, before its block and offset.
+#[derive(Clone, Copy)]
+struct TurnedFace {
+    /// Smallest and largest turned corner in model units, or `None` when it cannot be bounded.
+    corners: Option<[[i16; 3]; 2]>,
+    /// Single-sided and opaque, so it may move ahead of disjoint cutouts.
+    solid: bool,
+}
+
+impl TurnedFace {
+    fn new(
+        quad: &assets::ModelQuad,
+        turn: u32,
+        patched: bool,
+        materials: &[Material],
+    ) -> TurnedFace {
+        Self {
+            corners: turned_corners(quad, turn, patched),
+            solid: quad.flags & assets::MODEL_QUAD_FLAG_TWO_SIDED == 0
+                && meshing::is_single_sided_opaque(materials, quad.material)
+                && materials[quad.material as usize].flags & assets::MATERIAL_FLAG_ALPHA_BLEND == 0,
+        }
     }
-    let turn = transform >> 12;
+}
+
+/// Faces met in the current section. Farms and storage rooms repeat a few thousands of times.
+struct FaceMemo(Box<[Option<([u32; 2], TurnedFace)>; FaceMemo::SLOTS]>);
+
+impl Default for FaceMemo {
+    fn default() -> Self {
+        Self(Box::new([None; Self::SLOTS]))
+    }
+}
+
+impl FaceMemo {
+    const SLOTS: usize = 256;
+
+    /// Quad indices only name the same face while the section's assets stay selected.
+    fn clear(&mut self) {
+        self.0.fill(None);
+    }
+
+    fn get(
+        &mut self,
+        quad: u32,
+        turn: u32,
+        patched: bool,
+        quads: &[assets::ModelQuad],
+        materials: &[Material],
+    ) -> TurnedFace {
+        let key = [quad, turn << 1 | u32::from(patched)];
+        let slot = (quad ^ key[1].wrapping_mul(0x9e37_79b1) >> 24) as usize % Self::SLOTS;
+        match self.0[slot] {
+            Some((known, face)) if known == key => face,
+            _ => {
+                let face = TurnedFace::new(&quads[quad as usize], turn, patched, materials);
+                self.0[slot] = Some((key, face));
+                face
+            }
+        }
+    }
+}
+
+/// The extent of a face after the shader's turn. Patches stay in the full face.
+fn turned_corners(quad: &assets::ModelQuad, turn: u32, patched: bool) -> Option<[[i16; 3]; 2]> {
     let scale = assets::MODEL_POSITION_SCALE;
     if quad
         .positions
         .iter()
         .flatten()
         .any(|&p| !(-scale..=2 * scale).contains(&p))
-        || offset
-            .iter()
-            .any(|v| !v.is_finite() || v.abs() > block_transform::random_offset::MAX_AXIS_OFFSET)
     {
-        return UNBOUNDED;
+        return None;
     }
-    if draw.surface_patch().is_some() {
+    if patched {
         // Only unit faces have the convex bilinear weights assumed by the placement box.
         let axes = match quad.flags & 7 {
             0..=2 => [0, 2],
@@ -140,11 +193,45 @@ fn placed_bounds(
         for position in quad.positions {
             let [u, v] = axes.map(|axis| position[axis]);
             if (u != 0 && u != scale) || (v != 0 && v != scale) {
-                return UNBOUNDED;
+                return None;
             }
             corners |= 1 << ((u / scale) + 2 * (v / scale));
         }
         if corners != 15 {
+            return None;
+        }
+    }
+    let mut result = [[i16::MAX; 3], [i16::MIN; 3]];
+    for position in quad.positions {
+        let corner = meshing::turn_model_position(position, turn);
+        for axis in 0..3 {
+            result[0][axis] = result[0][axis].min(corner[axis]);
+            result[1][axis] = result[1][axis].max(corner[axis]);
+        }
+    }
+    Some(result)
+}
+
+/// Rounds outwards after the shader's turn and displacement.
+fn placed_bounds(
+    transform: u32,
+    light: u32,
+    lighting: &[PackedQuadLighting],
+    flags: u32,
+    face: TurnedFace,
+) -> Bounds {
+    let Some([low, high]) = face.corners else {
+        return UNBOUNDED;
+    };
+    let block = [0, 4, 8].map(|shift| ((transform >> shift) & 15) as i32);
+    let mut offset = [0.0; 3];
+    if transform & meshing::MODEL_REF_FLAG_RANDOM_OFFSET != 0 {
+        let base = light as usize;
+        offset = PackedQuadLighting::offset_from_prefix([lighting[base - 2], lighting[base - 1]]);
+        if offset
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > block_transform::random_offset::MAX_AXIS_OFFSET)
+        {
             return UNBOUNDED;
         }
     }
@@ -152,17 +239,15 @@ fn placed_bounds(
         // Enclose all rotations and placement offsets without repeating special transforms.
         return [block.map(|v| v - 2), block.map(|v| v + 3)];
     }
-    let mut result = [[i32::MAX; 3], [i32::MIN; 3]];
-    for position in quad.positions {
-        let corner = meshing::turn_model_position(position, turn);
-        for axis in 0..3 {
-            let value =
-                f32::from(corner[axis]) / f32::from(scale) + offset[axis] + block[axis] as f32;
-            result[0][axis] = result[0][axis].min(value.floor() as i32);
-            result[1][axis] = result[1][axis].max(value.ceil() as i32);
-        }
-    }
-    result
+    let place = |corner: i16, axis: usize| {
+        f32::from(corner) / f32::from(assets::MODEL_POSITION_SCALE)
+            + offset[axis]
+            + block[axis] as f32
+    };
+    [
+        std::array::from_fn(|axis| place(low[axis], axis).floor() as i32),
+        std::array::from_fn(|axis| place(high[axis], axis).ceil() as i32),
+    ]
 }
 
 pub(in crate::chunk) const UNBOUNDED: Bounds = [[i32::MIN; 3], [i32::MAX; 3]];

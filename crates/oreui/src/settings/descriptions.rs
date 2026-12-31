@@ -165,6 +165,10 @@ fn text(id: SettingId) -> Option<[&'static str; 2]> {
             "Tap the crouch button to crouch and again to stand up, instead of holding it.",
             "Touchez le bouton pour vous accroupir et une nouvelle fois pour vous relever, au lieu de le maintenir.",
         ],
+        SettingId::AutoClicker => [
+            "Clicks for you while the activation below is on.",
+            "Clique à votre place tant que l’activation ci-dessous est en marche.",
+        ],
         SettingId::AutoClickTrigger => [
             "Hold and Toggle use the Auto Clicker key below. Mouse click works while you hold the button.",
             "Maintenir et Basculer utilisent la touche de l’auto-clic ci-dessous. Clic souris fonctionne tant que vous maintenez le bouton.",
@@ -172,6 +176,10 @@ fn text(id: SettingId) -> Option<[&'static str; 2]> {
         SettingId::AutoClickMinCps => [
             "Each click picks a random speed between the minimum and the maximum.",
             "Chaque clic choisit une vitesse au hasard entre le minimum et le maximum.",
+        ],
+        SettingId::AutoClickMaxCps => [
+            "The fastest speed a click may pick.",
+            "La vitesse la plus rapide qu’un clic peut choisir.",
         ],
         SettingId::AutoClickBreakBlock => [
             "Holding left click on a block breaks it instead of clicking it.",

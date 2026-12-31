@@ -45,6 +45,7 @@ use {
 
 mod brush_dust;
 mod idle;
+mod step_clock;
 pub(crate) use brush_dust::LocalBrushDust;
 
 #[cfg(test)]
@@ -708,6 +709,7 @@ type ParticleFrameContext<'w, 's> = (
     Local<'s, sim::ParticleCollisionScratch>,
     Option<Res<'w, render_scene::ActorRenderFrame>>,
     Option<Res<'w, render_scene::HandRigScene>>,
+    Local<'s, step_clock::StepClock>,
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -745,6 +747,7 @@ fn drive_particles(
         mut scratch,
         actors,
         hand,
+        mut clock,
     ): ParticleFrameContext<'_, '_>,
 ) {
     let (time, actor_alpha) = frame_time;
@@ -808,6 +811,7 @@ fn drive_particles(
         camera_settings.as_deref(),
         server_camera.as_deref(),
     );
+    let step = clock.advance(time.delta_secs());
     system.set_camera(camera_position);
     ambient.drive(
         time.delta(),
@@ -839,9 +843,7 @@ fn drive_particles(
     for stroke in brush_strokes.read() {
         brush_dust::spawn_brush_dust(&mut system, &routing, stroke);
     }
-    let mut ready = inbox
-        .events
-        .take_ready(system.actor_tick_slots(time.delta_secs()));
+    let mut ready = inbox.events.take_ready(system.actor_tick_slots(step));
     for committed in ready.drain() {
         match &committed.event {
             ParticleEvent::Level(level) => {
@@ -931,7 +933,7 @@ fn drive_particles(
     if idle::already_empty(&mut system, &frame) {
         idle::trim(&mut system, frame.bypass_change_detection());
         system.set_camera(view.position.map(|value| value as f32));
-        system.tick(time.delta_secs(), &world);
+        system.tick(step, &world);
         *scratch = world.into_scratch();
         return;
     }
@@ -942,7 +944,7 @@ fn drive_particles(
     let changed = update_particle_frame(
         &mut system,
         frame.bypass_change_detection(),
-        time.delta_secs(),
+        step,
         &view,
         &world,
         |low, high| {

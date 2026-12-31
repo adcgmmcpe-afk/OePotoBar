@@ -51,6 +51,16 @@ impl CapeState {
         Some((self.rig.as_ref()?, &mut self.preparation, &mut self.memo))
     }
 
+    /// Borrows the pose memo, which skins with their own cape use without a cape rig.
+    pub(crate) fn memo(&mut self) -> &mut CapePoseMemo {
+        &mut self.memo
+    }
+
+    /// Ends a frame's skin capes.
+    pub(crate) fn retire_trailed(&mut self) {
+        self.memo.retire_trailed();
+    }
+
     /// How far any cape can swing from its wearer's shoulder, in blocks; zero while none can draw.
     pub(crate) fn reach(&mut self, assets: Option<&RuntimeEntityAssets>) -> f32 {
         self.rig(assets).map_or(0.0, |(rig, ..)| rig.reach())
@@ -66,6 +76,43 @@ pub(crate) struct CapePoseMemo {
     scratch: Vec<RenderBoneTransform>,
     capes: HashMap<SkinRgba8, u32>,
     extras: Vec<ActorRigSubmission>,
+    /// Bodies whose own cape trailed last, so an unmoved one keeps its published poses.
+    trailed: HashMap<u64, TrailedBody>,
+}
+
+struct TrailedBody {
+    used: bool,
+    poses: [Pose; 2],
+}
+
+impl CapePoseMemo {
+    /// Publishes `body`'s edited poses again under their previous identity when nothing moved.
+    fn keep_trailed(&mut self, body: &mut ActorRigSubmission) {
+        let input = &mut body.input;
+        if let Some(known) = self.trailed.get(&input.identity.runtime_id) {
+            for bones in [&mut input.previous_bones, &mut input.current_bones] {
+                if let Some(same) = known.poses.iter().find(|pose| **pose == *bones) {
+                    *bones = Arc::clone(same);
+                }
+            }
+        }
+        self.trailed.insert(
+            input.identity.runtime_id,
+            TrailedBody {
+                used: true,
+                poses: [
+                    Arc::clone(&input.previous_bones),
+                    Arc::clone(&input.current_bones),
+                ],
+            },
+        );
+    }
+
+    /// Forgets the bodies that did not trail a cape of their own this frame.
+    fn retire_trailed(&mut self) {
+        self.trailed
+            .retain(|_, body| std::mem::take(&mut body.used));
+    }
 }
 
 #[derive(Default)]
@@ -215,6 +262,7 @@ fn skin_cape(names: &[Box<str>]) -> Option<usize> {
 
 /// Makes the cape a skin's own model carries trail the wearer like any other cape.
 pub(crate) fn trail_skin_cape(
+    memo: &mut CapePoseMemo,
     body: &mut ActorRigSubmission,
     rig: &ActorRigSnapshot<'_>,
     input: &JavaCapeInput,
@@ -242,6 +290,7 @@ pub(crate) fn trail_skin_cape(
             bone.rotation = (swing * hanging).to_array();
         }
     });
+    memo.keep_trailed(body);
 }
 
 /// Hides the cape a skin's own model carries, for a wearer of another one.

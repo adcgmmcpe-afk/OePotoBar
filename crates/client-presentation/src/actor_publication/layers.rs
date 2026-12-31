@@ -243,9 +243,10 @@ pub(super) fn attach(
                     || crate::presentation::cape::trailing_input(&rig, partial_tick),
                     |posed| posed.cape,
                 );
-                crate::presentation::cape::trail_skin_cape(body, &rig, &input);
+                crate::presentation::cape::trail_skin_cape(cape_state.memo(), body, &rig, &input);
             }
         }
+        cape_state.retire_trailed();
     }
     if let (Some(stream), Some((cape, preparation, memo))) =
         (stream, cape_state.cached_rig(entity_assets))
