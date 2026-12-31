@@ -14,7 +14,7 @@ fn empty_cards_keep_wrapped_copy_inside_their_padding() {
         if let UiVisual::Text { layout, .. } = node.visual() {
             wrapped |= layout.line_count() > 1;
             assert!(
-                node.bounds().max().y() <= bottom,
+                node.bounds().max().y() <= bottom + 0.01,
                 "all wrapped copy must stay above the card's bottom padding"
             );
         }

@@ -53,7 +53,7 @@ fn row(view: &MenuView, id: SettingId, width: f32) -> Row {
         .collect();
     Row {
         hits,
-        track: track.expect("a slider"),
+        track: track.unwrap_or_else(|| panic!("{id:?} draws no slider")),
         text,
         nodes,
     }
@@ -102,7 +102,7 @@ fn render_distance_draws_few_marks_and_keeps_every_stop() {
     let marks = solids(&row.nodes)
         .iter()
         .filter(|([left, above, right, below], color)| {
-            *color == theme::BORDER && right - left < 3.0 && *above > top && *below < bottom
+            *color == controls::RAIL_OFF && right - left < 3.0 && *above > top && *below < bottom
         })
         .count();
     assert_eq!(marks, 7);

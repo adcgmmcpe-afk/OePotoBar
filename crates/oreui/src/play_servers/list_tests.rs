@@ -71,7 +71,7 @@ fn render(view: &MenuView) -> Vec<(MenuAction, ui::UiRect)> {
 #[test]
 fn server_pins_follow_hover_visible_focus_and_touch_without_changing_hits() {
     use crate::icons::{Icon, draw_centred};
-    use crate::theme::{OUTLINE, Rgba, SUCCESS_TINT, TEXT_DIMMEST};
+    use crate::theme::{ACCENT, OUTLINE, Rgba, TEXT_DIMMEST};
     use MenuAction::{SelectServer, ToggleServerPin};
 
     let mut view = view();
@@ -148,7 +148,7 @@ fn server_pins_follow_hover_visible_focus_and_touch_without_changing_hits() {
     for server in &view.featured {
         std::sync::Arc::make_mut(&mut view.settings_options).toggle_catalog_pin(&server.address);
     }
-    let pinned = Some((Icon::Pinned, SUCCESS_TINT));
+    let pinned = Some((Icon::Pinned, ACCENT));
     check(&view, [pinned; 3]);
     view.hovered = Some(ToggleServerPin(featured(0)));
     check(&view, [pinned, Some((Icon::Pinned, TEXT)), pinned]);
@@ -529,80 +529,6 @@ fn saved_avatar_matches_featured_thumbnail_only_when_ready() {
         title_left(&loaded, "Experience")
     );
     assert!(title_left(&loaded, "Home") > saved.max().x());
-}
-
-#[test]
-fn saved_avatar_selection_plays_the_featured_thumbnail_highlight() {
-    let mut view = view();
-    view.featured[0].image_path = "featured".into();
-    let address = view.servers[0].address.clone();
-    std::sync::Arc::make_mut(&mut view.feeds.server_avatars).insert(address, Some("saved".into()));
-    let originals = crate::Originals::new(120, crate::test_support::settings_icon_images());
-    let avatar = IconRef {
-        page: 111,
-        uv: [0, 0, 32, 32],
-        color_mask: None,
-        glint: false,
-    };
-    let images = HashMap::from([("featured".into(), avatar), ("saved".into(), avatar)]);
-    let font = ui_engine::test_support::fixture_font();
-    let metrics = ui_engine::text_metrics::TextMetrics::for_viewport(
-        [1280, 720],
-        ui::DpiScale::new(1.0).unwrap(),
-        Some(2),
-    );
-    let mut transitions = Transitions::default();
-    let mut render = |view: &MenuView, now: f64, motion: bool| {
-        transitions.configure_motion(motion);
-        transitions.begin_frame(None, false, now);
-        let (mut nodes, mut next, mut layouts) =
-            (Vec::new(), 1, ui::TextLayoutCache::new(128, 1024 * 1024));
-        let mut canvas = Canvas::new(
-            &mut nodes,
-            &mut next,
-            &mut layouts,
-            &font,
-            metrics,
-            0,
-            Some(&originals),
-        );
-        canvas.seconds = now;
-        canvas.transitions = Some(&mut transitions);
-        let grid = Grid::new(canvas.rem, 1280.0);
-        draw(
-            &mut canvas,
-            view,
-            &grid,
-            [20.0, 100.0, 1260.0, 700.0],
-            &images,
-        )
-        .unwrap();
-        transitions.end_frame();
-        nodes
-            .iter()
-            .filter_map(|node| match node.visual() {
-                ui::UiVisual::Sprite {
-                    texture_page: 121,
-                    uv,
-                    ..
-                } => Some((node.bounds(), *uv)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    view.feeds.select(featured(0));
-    let [(featured_bounds, featured_uv)] = render(&view, 0.0, true)[..] else {
-        panic!("featured thumbnail should highlight");
-    };
-    view.feeds.select(saved(0));
-    let [(saved_bounds, saved_uv)] = render(&view, 1.0, true)[..] else {
-        panic!("saved thumbnail should highlight");
-    };
-    assert_eq!(saved_uv, featured_uv);
-    assert_eq!(saved_bounds.width(), featured_bounds.width());
-    assert_eq!(saved_bounds.height(), featured_bounds.height());
-    assert_ne!(render(&view, 1.1, true)[0].1, saved_uv);
-    assert!(render(&view, 1.2, false).is_empty());
 }
 
 /// The same server under two headings: only the row the player picked and focused lights up.

@@ -77,9 +77,9 @@ fn category_images_keep_native_pixel_steps_at_odd_gui_scales() {
     let font = fixture_font();
     for (gui, dpi, expected) in [
         (1, 1.0, 12.0),
-        (2, 1.0, 12.0),
+        (2, 1.0, 24.0),
         (3, 1.0, 24.0),
-        (4, 1.0, 24.0),
+        (4, 1.0, 48.0),
         (3, 2.0, 12.0),
     ] {
         let metrics =

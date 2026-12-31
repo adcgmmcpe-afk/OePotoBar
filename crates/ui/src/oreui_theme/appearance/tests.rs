@@ -63,7 +63,7 @@ fn appearance_preserves_accent_colors_and_opacity() {
     assert_eq!(Appearance::Dark.surface(surface)[3], 72);
     let mut text = TEXT_DARK;
     text[3] = 127;
-    assert_eq!(Appearance::Dark.ink(text), [255, 255, 255, 127]);
+    assert_eq!(Appearance::Dark.ink(text), [TEXT[0], TEXT[1], TEXT[2], 127]);
     for color in [TEXT, FIELD_CARET, OVERLAY_SCREEN, OVERLAY_MODAL] {
         assert_eq!(Appearance::Dark.surface(color), color);
     }

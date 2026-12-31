@@ -7,7 +7,7 @@ use super::super::widgets::Interaction;
 use launcher::menu::{MenuAction, MenuView};
 use ui_engine::engine::screen::PaintError;
 
-const RAIL_OFF: Rgba = theme::DISABLED.shadow;
+pub(super) const RAIL_OFF: Rgba = theme::DISABLED.shadow;
 /// Diameters in rem of the round slider and switch knobs.
 const SLIDER_KNOB: f32 = 2.4;
 const SWITCH_KNOB: f32 = 2.0;

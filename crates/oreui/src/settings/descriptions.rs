@@ -201,6 +201,18 @@ fn text(id: SettingId) -> Option<[&'static str; 2]> {
             "Press the Double CC key below to run it.",
             "Appuyez sur la touche Double CC ci-dessous pour le lancer.",
         ],
+        SettingId::DoubleCcRepeat => [
+            "Runs again for as long as you hold the key.",
+            "Recommence tant que vous maintenez la touche.",
+        ],
+        SettingId::DoubleCcWeaponSlot => [
+            "The hotbar slot of your weapon.",
+            "L’emplacement de votre arme dans la barre d’objets.",
+        ],
+        SettingId::DoubleCcSwitchSlot => [
+            "The hotbar slot switched to between two hits.",
+            "L’emplacement utilisé entre deux coups.",
+        ],
         _ => return None,
     })
 }

@@ -90,8 +90,14 @@ impl CapePoseMemo {
     fn keep_trailed(&mut self, body: &mut ActorRigSubmission) {
         let input = &mut body.input;
         if let Some(known) = self.trailed.get(&input.identity.runtime_id) {
-            for bones in [&mut input.previous_bones, &mut input.current_bones] {
-                if let Some(same) = known.poses.iter().find(|pose| **pose == *bones) {
+            // A still body's endpoints are equal, and each keeps its own identity. A moving one's
+            // previous endpoint was the current one a tick ago.
+            let [previous, current] = &known.poses;
+            for (bones, candidates) in [
+                (&mut input.previous_bones, [previous, current]),
+                (&mut input.current_bones, [current, previous]),
+            ] {
+                if let Some(same) = candidates.into_iter().find(|pose| **pose == *bones) {
                     *bones = Arc::clone(same);
                 }
             }

@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(drawn(Some(1), percent), 1.0);
     }
 
-    /// The side of the first Settings category icon, drawn as the fallback's square tile.
+    /// The side of the first Settings category icon, drawn as its smooth symbol.
     fn settings_icon_side(physical: [u32; 2], modifier: ui::GuiScaleModifier) -> f32 {
         let font = ui_engine::test_support::fixture_font();
         let mut painter = StandalonePainter::new(font, None, None, modifier).unwrap();
@@ -167,7 +167,7 @@ mod tests {
                     scrolls: &mut Default::default(),
                     geometry: Default::default(),
                 };
-                // Anything narrower is one of the borders' edges.
+                // Anything narrower is a small glyph beside a control.
                 let rem = screen.accessibility_metrics(frame.metrics).gui_scale
                     * ui::oreui_theme::GUI_PIXELS_PER_REM;
                 ui_engine::engine::screen::Screen::paint(screen, input, frame)?;
@@ -175,7 +175,7 @@ mod tests {
                     .into_iter()
                     .map(|(b, color)| ([b[2] - b[0], b[3] - b[1]], color))
                     .find(|([w, h], color)| {
-                        *color == ui::oreui_theme::BORDER && (w - h).abs() < 1e-3 && *w > rem
+                        *color == ui::oreui_theme::TEXT && (w - h).abs() < 1e-3 && *w > rem
                     })
                     .expect("a category icon")
                     .0[0])

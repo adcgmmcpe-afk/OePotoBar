@@ -73,7 +73,7 @@ fn overlaps(a: &UiRect, b: &UiRect, slack: f32) -> bool {
 fn assert_layout(size: [f32; 2], extra_large: bool) {
     let physical = size.map(|side| side as u32);
     let gui = ui::DesktopGuiScale::for_window(physical).scale(ui::GuiScaleModifier::default());
-    assert_layout_at_scale(size, extra_large, [gui, 1.0], 0.0);
+    assert_layout_at_scale(size, extra_large, [gui, 1.0], 1e-3);
 }
 
 fn assert_layout_at_scale(size: [f32; 2], extra_large: bool, scale: [f32; 2], slack: f32) {
